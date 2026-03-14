@@ -68,7 +68,7 @@ networkx==3.5
 numpy==2.3.2
 ollama==0.5.1
 openai==1.97.1
-orjson==3.11.2
+orjson==3.11.6
 ormsgpack==1.10.0
 packaging==25.0
 portalocker==3.2.0
