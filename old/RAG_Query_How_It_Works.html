@@ -1,0 +1,738 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>How RAG Query Works — BrightArchive</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=DM+Sans:ital,opsz,wght@0,9..40,400;0,9..40,600;0,9..40,700;1,9..40,400&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet" />
+  <style>
+    :root {
+      --bg: #0f1419;
+      --surface: #1a2332;
+      --text: #e6edf3;
+      --muted: #8b949e;
+      --accent: #58a6ff;
+      --accent2: #3fb950;
+      --border: #30363d;
+    }
+    * { box-sizing: border-box; }
+    html, body { margin: 0; padding: 0; height: 100%; overflow: hidden; }
+    body {
+      font-family: 'DM Sans', system-ui, sans-serif;
+      background: var(--bg);
+      color: var(--text);
+      line-height: 1.5;
+    }
+    .slide {
+      display: none;
+      position: absolute;
+      inset: 0;
+      padding: 3rem 4rem;
+      flex-direction: column;
+      justify-content: center;
+    }
+    .slide.active { display: flex; }
+    .slide h1 { font-size: 2.25rem; margin: 0 0 1rem; color: var(--accent); }
+    .slide h2 { font-size: 1.5rem; margin: 1.5rem 0 0.75rem; color: var(--text); }
+    .slide h3 { font-size: 1.15rem; margin: 1rem 0 0.5rem; color: var(--muted); }
+    .slide p { margin: 0.5rem 0; color: var(--muted); max-width: 65ch; }
+    .slide ul, .slide ol { margin: 0.5rem 0; padding-left: 1.5rem; color: var(--muted); }
+    .slide li { margin: 0.25rem 0; }
+    .slide code, .slide .code { font-family: 'JetBrains Mono', monospace; font-size: 0.9em; background: var(--surface); padding: 0.15em 0.4em; border-radius: 4px; color: var(--accent2); }
+    .slide pre { background: var(--surface); padding: 1rem; border-radius: 8px; overflow-x: auto; font-size: 0.85rem; margin: 0.75rem 0; border: 1px solid var(--border); }
+    .slide .nav {
+      position: fixed;
+      bottom: 1.5rem;
+      right: 2rem;
+      display: flex;
+      align-items: center;
+      gap: 1rem;
+      font-size: 0.9rem;
+      color: var(--muted);
+    }
+    .slide .nav button {
+      background: var(--surface);
+      color: var(--text);
+      border: 1px solid var(--border);
+      padding: 0.5rem 1rem;
+      border-radius: 6px;
+      cursor: pointer;
+      font-family: inherit;
+    }
+    .slide .nav button:hover { background: var(--border); }
+    .slide-num { font-variant-numeric: tabular-nums; }
+  </style>
+</head>
+<body>
+  <div class="slides">
+    <!-- 1 -->
+    <section class="slide active" data-slide="1">
+      <h1>How RAG Query Works in BrightArchive</h1>
+      <p>100-slide technical walkthrough of the Retrieval-Augmented Generation pipeline.</p>
+      <p><strong>BrightArchive</strong> — Multi-tenant document management with AI-powered search.</p>
+      <div class="nav"><span class="slide-num">1 / 100</span><button onclick="prev()">Previous</button><button onclick="next()">Next</button></div>
+    </section>
+    <!-- 2 -->
+    <section class="slide" data-slide="2">
+      <h1>What You’ll Learn</h1>
+      <ul>
+        <li>End-to-end path: HTTP request → answer + sources</li>
+        <li>Query analysis, caching, retrieval (keyword + semantic), context building, answer generation</li>
+        <li>Multi-tenant isolation, fallbacks, and observability</li>
+      </ul>
+      <div class="nav"><span class="slide-num">2 / 100</span><button onclick="prev()">Previous</button><button onclick="next()">Next</button></div>
+    </section>
+    <!-- 3 -->
+    <section class="slide" data-slide="3">
+      <h1>What is RAG?</h1>
+      <p><strong>Retrieval-Augmented Generation</strong>: combine a search step (retrieve relevant documents) with an LLM step (generate an answer from that context).</p>
+      <p>Result: answers grounded in your documents, with citations, instead of pure model knowledge.</p>
+      <div class="nav"><span class="slide-num">3 / 100</span><button onclick="prev()">Previous</button><button onclick="next()">Next</button></div>
+    </section>
+    <!-- 4 -->
+    <section class="slide" data-slide="4">
+      <h1>RAG in One Sentence</h1>
+      <p>“Find the right document chunks for the user’s question, then ask the LLM to answer using only those chunks (and cite them).”</p>
+      <div class="nav"><span class="slide-num">4 / 100</span><button onclick="prev()">Previous</button><button onclick="next()">Next</button></div>
+    </section>
+    <!-- 5 -->
+    <section class="slide" data-slide="5">
+      <h1>Why RAG in BrightArchive?</h1>
+      <ul>
+        <li>Users ask questions in natural language across all (tenant-scoped) documents.</li>
+        <li>Answers must be grounded in actual content (faxes, signatures, SMS, etc.) with document citations.</li>
+        <li>Combines full-text + semantic search and configurable AI providers (OpenAI, Anthropic, Ollama, DeepSeek, etc.).</li>
+      </ul>
+      <div class="nav"><span class="slide-num">5 / 100</span><button onclick="prev()">Previous</button><button onclick="next()">Next</button></div>
+    </section>
+    <!-- 6 -->
+    <section class="slide" data-slide="6">
+      <h1>High-Level RAG Flow</h1>
+      <ol>
+        <li>Request hits <code>POST /api/documents/rag/query</code> (or streaming variant).</li>
+        <li>Validate user, tenant, and request body.</li>
+        <li>Optionally return cached answer (memory → Redis → semantic cache).</li>
+        <li>Analyze query (intent, keywords).</li>
+        <li>Retrieve documents (keyword + semantic, then merge).</li>
+        <li>Build context from chunks; optionally rerank.</li>
+        <li>Call LLM with system + context + question; stream or return full answer.</li>
+        <li>Validate answer, attach sources, record metrics.</li>
+      </ol>
+      <div class="nav"><span class="slide-num">6 / 100</span><button onclick="prev()">Previous</button><button onclick="next()">Next</button></div>
+    </section>
+    <!-- 7 -->
+    <section class="slide" data-slide="7">
+      <h1>Main Code Entry: RAG View</h1>
+      <p>RAG query is exposed as a ViewSet action on documents:</p>
+      <pre># src/documents/views/document_ai.py
+@action(methods=["post"], detail=False, url_path="rag/query", ...)
+def rag_query(self, request):</pre>
+      <p>It checks AI enabled, gets <code>get_rag_service()</code>, validates input, then calls <code>rag_circuit_breaker.call(rag_service.answer_with_rag, ...)</code>.</p>
+      <div class="nav"><span class="slide-num">7 / 100</span><button onclick="prev()">Previous</button><button onclick="next()">Next</button></div>
+    </section>
+    <!-- 8 -->
+    <section class="slide" data-slide="8">
+      <h1>RAG Service Singleton</h1>
+      <p><code>get_rag_service()</code> (in <code>documents/rag/service.py</code>) returns a singleton <code>RAGService</code> that composes:</p>
+      <ul>
+        <li><code>AnswerGenerationMixin</code></li>
+        <li><code>ChunkingMixin</code></li>
+        <li><code>DocumentRetrievalMixin</code></li>
+        <li><code>QueryProcessingMixin</code></li>
+      </ul>
+      <p>Plus: AI provider (RAG-specific), cache manager, query analyzer, prompt template manager, and retrieval pipeline (strategies).</p>
+      <div class="nav"><span class="slide-num">8 / 100</span><button onclick="prev()">Previous</button><button onclick="next()">Next</button></div>
+    </section>
+    <!-- 9 -->
+    <section class="slide" data-slide="9">
+      <h1>Request Payload</h1>
+      <p>Typical body for <code>POST /api/documents/rag/query</code>:</p>
+      <pre>{
+  "query": "How many fax documents do we have?",
+  "max_documents": 150,      // optional
+  "max_context_length": 250000  // optional
+}</pre>
+      <p>Serialized by <code>RAGQueryRequestSerializer</code>. Tenant and user come from auth and middleware.</p>
+      <div class="nav"><span class="slide-num">9 / 100</span><button onclick="prev()">Previous</button><button onclick="next()">Next</button></div>
+    </section>
+    <!-- 10 -->
+    <section class="slide" data-slide="10">
+      <h1>Access Control Summary</h1>
+      <ul>
+        <li><strong>Super admins</strong>: can query across all tenants.</li>
+        <li><strong>Regular users</strong>: restricted to documents in their current tenant (tenant context from middleware).</li>
+        <li>Retrieval and caching are always scoped by tenant/user so one tenant never sees another’s data.</li>
+      </ul>
+      <div class="nav"><span class="slide-num">10 / 100</span><button onclick="prev()">Previous</button><button onclick="next()">Next</button></div>
+    </section>
+    <!-- 11 -->
+    <section class="slide" data-slide="11">
+      <h1>answer_with_rag — Entry</h1>
+      <p>The core pipeline is <code>answer_with_rag(question, user, max_documents, max_context_length)</code> in <code>documents/rag/answer_generation.py</code>.</p>
+      <p>First steps: require authenticated user (tenant isolation), validate non-empty question, truncate if &gt; 2500 chars.</p>
+      <div class="nav"><span class="slide-num">11 / 100</span><button onclick="prev()">Previous</button><button onclick="next()">Next</button></div>
+    </section>
+    <!-- 12 -->
+    <section class="slide" data-slide="12">
+      <h1>Query Analysis (Intent)</h1>
+      <p><code>QueryAnalyzer.analyze_query(question)</code> returns intent, keywords, and complexity. Intents include:</p>
+      <ul>
+        <li>COUNTING, LISTING, FINDING, COMPARISON, EXPLANATION, FACTUAL</li>
+        <li>NEGATIVE, TEMPORAL, SUPERLATIVE, UNKNOWN</li>
+      </ul>
+      <p>Intent is used for adaptive retrieval budget, prompt choice, and special handling (e.g. counting, superlatives).</p>
+      <div class="nav"><span class="slide-num">12 / 100</span><button onclick="prev()">Previous</button><button onclick="next()">Next</button></div>
+    </section>
+    <!-- 13 -->
+    <section class="slide" data-slide="13">
+      <h1>Query Analyzer — Where</h1>
+      <p>Implemented in <code>documents/rag_query_analyzer.py</code>: <code>QueryAnalyzer</code> with NLTK (tokenize, stopwords, lemmatizer) when available, plus regex-based intent patterns.</p>
+      <p>Analysis result is cached (e.g. up to 2000 entries) so repeated identical queries don’t re-run NLP.</p>
+      <div class="nav"><span class="slide-num">13 / 100</span><button onclick="prev()">Previous</button><button onclick="next()">Next</button></div>
+    </section>
+    <!-- 14 -->
+    <section class="slide" data-slide="14">
+      <h1>Adaptive Retrieval Budget</h1>
+      <p>Based on intent, <code>max_documents</code> is capped so simple queries don’t over-fetch:</p>
+      <ul>
+        <li>COUNTING: 3, FACTUAL: 5, FINDING/EXPLANATION: 8, TEMPORAL/NEGATIVE: 10</li>
+        <li>LISTING/COMPARISON: 15, SUPERLATIVE: 20</li>
+      </ul>
+      <p>Pre-rerank candidate count can be increased for legal and superlative queries.</p>
+      <div class="nav"><span class="slide-num">14 / 100</span><button onclick="prev()">Previous</button><button onclick="next()">Next</button></div>
+    </section>
+    <!-- 15 -->
+    <section class="slide" data-slide="15">
+      <h1>Special Case: Page-Count Superlative</h1>
+      <p>Queries like “Which document has the most pages?” are detected and answered directly from the DB (documents ordered by <code>page_count</code>), without running full retrieval or LLM. Results are still returned in the same RAG response shape (answer, sources, confidence).</p>
+      <div class="nav"><span class="slide-num">15 / 100</span><button onclick="prev()">Previous</button><button onclick="next()">Next</button></div>
+    </section>
+    <!-- 16 -->
+    <section class="slide" data-slide="16">
+      <h1>Agentic RAG (Optional)</h1>
+      <p>If <code>AI_AGENTIC_RAG_ENABLED</code> is True, a <code>QueryComplexityAnalyzer</code> may route “agentic” queries to <code>_try_agentic_rag</code> (decomposition, multi-step, reflection). Otherwise the pipeline continues with standard RAG.</p>
+      <div class="nav"><span class="slide-num">16 / 100</span><button onclick="prev()">Previous</button><button onclick="next()">Next</button></div>
+    </section>
+    <!-- 17 -->
+    <section class="slide" data-slide="17">
+      <h1>Answer Cache Check</h1>
+      <p>Before retrieval, the service checks for a cached full answer:</p>
+      <ul>
+        <li><strong>Memory cache</strong> (LRU): exact key (e.g. tenant + user + query + context_hash).</li>
+        <li><strong>Redis</strong>: same key, TTL from <code>RAG_ANSWER_CACHE_TTL</code> (e.g. 1440 min).</li>
+        <li><strong>Semantic cache</strong> (optional): if enabled, semantically similar queries can return a cached answer (cosine similarity above threshold).</li>
+      </ul>
+      <p>On cache hit, return cached answer and sources immediately; no retrieval or LLM call.</p>
+      <div class="nav"><span class="slide-num">17 / 100</span><button onclick="prev()">Previous</button><button onclick="next()">Next</button></div>
+    </section>
+    <!-- 18 -->
+    <section class="slide" data-slide="18">
+      <h1>RAGCacheManager</h1>
+      <p>Implemented in <code>documents/rag_cache.py</code>: <code>RAGCacheManager</code> with:</p>
+      <ul>
+        <li><code>MemoryCache</code> (OrderedDict LRU) for search and answer</li>
+        <li>Redis via Django’s cache backend for search and answer</li>
+        <li><code>SemanticCache</code> (embedding-based similarity) for optional answer cache</li>
+      </ul>
+      <p>Keys always include tenant and user so caches are isolated.</p>
+      <div class="nav"><span class="slide-num">18 / 100</span><button onclick="prev()">Previous</button><button onclick="next()">Next</button></div>
+    </section>
+    <!-- 19 -->
+    <section class="slide" data-slide="19">
+      <h1>Search Cache</h1>
+      <p>Retrieval results (list of doc id + score) are cached separately from the final answer. When the same user asks the same question (same tenant, same search type), <code>get_search_cache</code> returns the list; then documents are loaded and permission-checked. Search cache TTL is shorter (e.g. 120 min) than answer cache.</p>
+      <div class="nav"><span class="slide-num">19 / 100</span><button onclick="prev()">Previous</button><button onclick="next()">Next</button></div>
+    </section>
+    <!-- 20 -->
+    <section class="slide" data-slide="20">
+      <h1>Retrieval Pipeline (Strategy Pattern)</h1>
+      <p><code>RetrievalPipeline</code> in <code>documents/rag/retrieval_strategies.py</code> runs a list of strategies in order until one returns a non-empty result (or never-empty wrapper). Default strategies:</p>
+      <ol>
+        <li><code>HybridRetrievalStrategy</code> (keyword + semantic, merge)</li>
+        <li><code>FallbackRetrievalStrategy</code> (e.g. broader keyword or heuristics)</li>
+        <li><code>NeverEmptyRetrievalStrategy</code> (if RAG_NEVER_EMPTY) — return something rather than nothing</li>
+      </ol>
+      <div class="nav"><span class="slide-num">20 / 100</span><button onclick="prev()">Previous</button><button onclick="next()">Next</button></div>
+    </section>
+    <!-- 21 -->
+    <section class="slide" data-slide="21">
+      <h1>Keyword Retrieval — Whoosh</h1>
+      <p><code>_keyword_retrieve</code> delegates to <code>retrieve_documents</code> in <code>documents/rag/document_retrieval.py</code>. That method:</p>
+      <ul>
+        <li>Checks search cache first</li>
+        <li>Opens Whoosh index with <code>open_index_searcher()</code></li>
+        <li>Uses <code>MultifieldParser</code> on title, content, correspondent, type, notes, mime_type, original_filename, custom_fields</li>
+      </ul>
+      <div class="nav"><span class="slide-num">21 / 100</span><button onclick="prev()">Previous</button><button onclick="next()">Next</button></div>
+    </section>
+    <!-- 22 -->
+    <section class="slide" data-slide="22">
+      <h1>Keyword Query Construction</h1>
+      <p>Query text is cleaned and phrases are extracted. Keywords come from <code>QueryAnalyzer.analyze_query</code> (and optional expansion). A Whoosh query is built from phrases + keywords, then run against the index. Results are scored (BM25-style), filtered by <code>min_score</code>, and permission-checked with <code>has_perms_owner_aware</code>. Tenant filtering is applied (tenant context or superuser).</p>
+      <div class="nav"><span class="slide-num">22 / 100</span><button onclick="prev()">Previous</button><button onclick="next()">Next</button></div>
+    </section>
+    <!-- 23 -->
+    <section class="slide" data-slide="23">
+      <h1>Semantic Search — pgvector</h1>
+      <p>When pgvector is enabled, semantic search runs in the database. Document chunks have an <code>embedding</code> vector; the query (and optionally a HyDE hypothetical-answer embedding) is embedded with the same model, then a vector similarity search (e.g. HNSW) returns the top-k chunks per tenant.</p>
+      <div class="nav"><span class="slide-num">23 / 100</span><button onclick="prev()">Previous</button><button onclick="next()">Next</button></div>
+    </section>
+    <!-- 24 -->
+    <section class="slide" data-slide="24">
+      <h1>HyDE (Hypothetical Document Embeddings)</h1>
+      <p>Optionally, the service generates a short “hypothetical answer” to the question using a fast LLM call, embeds that, and uses it (in addition to or instead of the raw query embedding) for vector search. This can improve recall when the question wording differs from the document wording. Implemented in the retrieval path when pgvector is used.</p>
+      <div class="nav"><span class="slide-num">24 / 100</span><button onclick="prev()">Previous</button><button onclick="next()">Next</button></div>
+    </section>
+    <!-- 25 -->
+    <section class="slide" data-slide="25">
+      <h1>HybridRetrievalStrategy — Merge</h1>
+      <p>Hybrid strategy first runs keyword retrieval. Then it runs semantic (pgvector or, if not available, FAISS-based hybrid engine). Keyword and semantic results are merged (e.g. by boosting document scores with pgvector scores and re-sorting). So the final list is a fusion of lexical and vector relevance (RRF-style fusion in the codebase).</p>
+      <div class="nav"><span class="slide-num">25 / 100</span><button onclick="prev()">Previous</button><button onclick="next()">Next</button></div>
+    </section>
+    <!-- 26 -->
+    <section class="slide" data-slide="26">
+      <h1>FAISS Fallback</h1>
+      <p>When pgvector is not used, <code>get_hybrid_engine()</code> can return a FAISS-based semantic search (from <code>documents/hybrid_search.py</code>). It searches a global index then filters by tenant in Python. So: primary path is pgvector (tenant-scoped in DB); fallback is FAISS + app-side tenant filter.</p>
+      <div class="nav"><span class="slide-num">26 / 100</span><button onclick="prev()">Previous</button><button onclick="next()">Next</button></div>
+    </section>
+    <!-- 27 -->
+    <section class="slide" data-slide="27">
+      <h1>DocumentChunk and Embeddings</h1>
+      <p>Documents are chunked (e.g. by <code>document_chunker</code> / chunking logic). Each <code>DocumentChunk</code> has text and an <code>embedding</code> vector (e.g. 768 dims). Chunks can have context summary, hypothetical questions, keyphrases (enrichment). Embeddings are produced by the configured embedding model (e.g. OpenAI or local) and stored for semantic search.</p>
+      <div class="nav"><span class="slide-num">27 / 100</span><button onclick="prev()">Previous</button><button onclick="next()">Next</button></div>
+    </section>
+    <!-- 28 -->
+    <section class="slide" data-slide="28">
+      <h1>HNSW Index (pgvector)</h1>
+      <p>The vector index in PostgreSQL is HNSW. Build parameters (e.g. <code>ef_construction</code>) and query-time <code>ef_search</code> are tuned for recall vs speed. Indexes are built/updated with CONCURRENTLY where possible to avoid blocking writes. Tenant-scoped indexes keep isolation at the DB level.</p>
+      <div class="nav"><span class="slide-num">28 / 100</span><button onclick="prev()">Previous</button><button onclick="next()">Next</button></div>
+    </section>
+    <!-- 29 -->
+    <section class="slide" data-slide="29">
+      <h1>Storing Search Results in Cache</h1>
+      <p>After a successful retrieval, the list of (doc_id, score) (and any needed metadata) is passed to <code>set_search_cache</code> so the next identical request can skip Whoosh/semantic and just load documents from DB and apply permissions.</p>
+      <div class="nav"><span class="slide-num">29 / 100</span><button onclick="prev()">Previous</button><button onclick="next()">Next</button></div>
+    </section>
+    <!-- 30 -->
+    <section class="slide" data-slide="30">
+      <h1>Context Building — ChunkingMixin</h1>
+      <p>Once documents (and scores) are known, <code>build_context</code> in <code>documents/rag/chunking.py</code> builds the string that will be sent to the LLM. It fetches chunks for those documents (optionally reranked and MMR-diversified), then formats them with clear doc boundaries and “Doc [id]” headers so the model can cite sources.</p>
+      <div class="nav"><span class="slide-num">30 / 100</span><button onclick="prev()">Previous</button><button onclick="next()">Next</button></div>
+    </section>
+    <!-- 31 -->
+    <section class="slide" data-slide="31">
+      <h1>Chunk Selection Per Document</h1>
+      <p><code>_get_chunks_for_documents(doc_ids, query)</code> returns the best chunks per document (e.g. by relevance to the query when chunk-level scores exist). If reranking is enabled, <code>_rerank_passages</code> re-scores passages; <code>_apply_mmr_diversification</code> reduces redundancy. Context is truncated to stay within <code>max_context_length</code> (token/char budget).</p>
+      <div class="nav"><span class="slide-num">31 / 100</span><button onclick="prev()">Previous</button><button onclick="next()">Next</button></div>
+    </section>
+    <!-- 32 -->
+    <section class="slide" data-slide="32">
+      <h1>Context String Format</h1>
+      <p>Context is a single string with sections like:</p>
+      <pre>================================================================================
+Doc [123] - Document Title
+--------------------------------------------------------------------------------
+(chunk text...)</pre>
+      <p>Optional header when type filtering is used: e.g. “Document Type Filter: Fax — N total documents. Showing top K by relevance.”</p>
+      <div class="nav"><span class="slide-num">32 / 100</span><button onclick="prev()">Previous</button><button onclick="next()">Next</button></div>
+    </section>
+    <!-- 33 -->
+    <section class="slide" data-slide="33">
+      <h1>Prompt Template Manager</h1>
+      <p><code>rag_prompt_templates.py</code> defines a <code>PromptTemplateManager</code> with intent-specific system and user prompts (counting, comparison, listing, finding, factual, explanation, negative, temporal, superlative). Legal-domain queries get an extra expertise block. The manager is used when building the final prompt for the LLM.</p>
+      <div class="nav"><span class="slide-num">33 / 100</span><button onclick="prev()">Previous</button><button onclick="next()">Next</button></div>
+    </section>
+    <!-- 34 -->
+    <section class="slide" data-slide="34">
+      <h1>Calling the LLM</h1>
+      <p>The service calls the AI provider with: system prompt (from template + grounding rules), user message containing context + question, and parameters (max_tokens, temperature). This is done via <code>_call_api_with_retry</code> (exponential backoff). For streaming, the view uses a streaming API and sends SSE events (metadata, token, done).</p>
+      <div class="nav"><span class="slide-num">34 / 100</span><button onclick="prev()">Previous</button><button onclick="next()">Next</button></div>
+    </section>
+    <!-- 35 -->
+    <section class="slide" data-slide="35">
+      <h1>Grounding Rules in Prompts</h1>
+      <p>Prompts instruct the model to: answer only from the provided context, cite as “Doc [id]”, say “I don’t have that information” when the context doesn’t support an answer, and avoid inventing content. This reduces hallucination and keeps answers tenant-safe.</p>
+      <div class="nav"><span class="slide-num">35 / 100</span><button onclick="prev()">Previous</button><button onclick="next()">Next</button></div>
+    </section>
+    <!-- 36 -->
+    <section class="slide" data-slide="36">
+      <h1>Answer Validation</h1>
+      <p>After the LLM responds, <code>_validate_answer</code> (and intent-aware <code>_validate_answer_with_intent</code>) check: that the answer cites document IDs that were in the retrieved set, no invalid citations, and optional checks for hedging language or length. Warnings can be appended to the answer shown to the user.</p>
+      <div class="nav"><span class="slide-num">36 / 100</span><button onclick="prev()">Previous</button><button onclick="next()">Next</button></div>
+    </section>
+    <!-- 37 -->
+    <section class="slide" data-slide="37">
+      <h1>Source Hints</h1>
+      <p>If the answer doesn’t already mention any Doc [id], the code can append a short “Sources: Doc [id], …” line so the user still sees which documents were used. Citation extraction uses regex for “Doc [123]”, “Document ID: 123”, “/documents/123”.</p>
+      <div class="nav"><span class="slide-num">37 / 100</span><button onclick="prev()">Previous</button><button onclick="next()">Next</button></div>
+    </section>
+    <!-- 38 -->
+    <section class="slide" data-slide="38">
+      <h1>Confidence Score</h1>
+      <p><code>_calculate_confidence</code> combines: average relevance score of retrieved docs, score consistency (spread), number of sources (up to a cap), and answer length. The result is a 0–1 value returned in the RAG response and used for analytics.</p>
+      <div class="nav"><span class="slide-num">38 / 100</span><button onclick="prev()">Previous</button><button onclick="next()">Next</button></div>
+    </section>
+    <!-- 39 -->
+    <section class="slide" data-slide="39">
+      <h1>Storing Answer in Cache</h1>
+      <p>After a successful run, the full result (answer, sources, confidence, etc.) is stored in memory and Redis (and optionally in the semantic cache). Next time the same (or similar) question is asked, the cache can serve it without retrieval or LLM.</p>
+      <div class="nav"><span class="slide-num">39 / 100</span><button onclick="prev()">Previous</button><button onclick="next()">Next</button></div>
+    </section>
+    <!-- 40 -->
+    <section class="slide" data-slide="40">
+      <h1>Response Shape</h1>
+      <p>The API returns a JSON object with at least:</p>
+      <pre>{
+  "answer": "...",
+  "sources": [{"id": 123, "title": "...", "score": 0.9, ...}],
+  "confidence": 0.85,
+  "document_count": 5,
+  "ai_query_id": 456  // when tracking is enabled
+}</pre>
+      <p>Errors return appropriate HTTP status and an <code>error</code> field.</p>
+      <div class="nav"><span class="slide-num">40 / 100</span><button onclick="prev()">Previous</button><button onclick="next()">Next</button></div>
+    </section>
+    <!-- 41 -->
+    <section class="slide" data-slide="41">
+      <h1>AIQuery Tracking</h1>
+      <p>Each RAG query (when tenant context exists) can be logged to <code>AIQuery</code>: tenant, owner, query_text, query_type=RAG, answer, sources, confidence, document_count, response_time_ms, tokens_used, ip_address, user_agent, has_error. Used for analytics and feedback (e.g. “was this helpful?”).</p>
+      <div class="nav"><span class="slide-num">41 / 100</span><button onclick="prev()">Previous</button><button onclick="next()">Next</button></div>
+    </section>
+    <!-- 42 -->
+    <section class="slide" data-slide="42">
+      <h1>Streaming Endpoint</h1>
+      <p><code>POST /api/documents/rag/query/stream</code> returns a Server-Sent Events stream: first a <code>metadata</code> event (sources), then <code>token</code> events as the LLM streams, then <code>done</code> (confidence, etc.). Same validation and retrieval as non-streaming; only the LLM call and response delivery differ.</p>
+      <div class="nav"><span class="slide-num">42 / 100</span><button onclick="prev()">Previous</button><button onclick="next()">Next</button></div>
+    </section>
+    <!-- 43 -->
+    <section class="slide" data-slide="43">
+      <h1>Circuit Breaker</h1>
+      <p><code>rag_circuit_breaker</code> wraps <code>answer_with_rag</code> so that repeated failures (e.g. AI provider errors) can open the circuit and fail fast instead of overloading the provider. When open, the view returns a 503 or similar until the circuit resets.</p>
+      <div class="nav"><span class="slide-num">43 / 100</span><button onclick="prev()">Previous</button><button onclick="next()">Next</button></div>
+    </section>
+    <!-- 44 -->
+    <section class="slide" data-slide="44">
+      <h1>Deterministic Counting Queries</h1>
+      <p>Some “how many X?” queries (e.g. “how many fax documents?”) are detected by regex and answered with a direct DB count (filter by document type) instead of retrieval + LLM. This is fast and deterministic; the answer is still formatted consistently with the RAG response.</p>
+      <div class="nav"><span class="slide-num">44 / 100</span><button onclick="prev()">Previous</button><button onclick="next()">Next</button></div>
+    </section>
+    <!-- 45 -->
+    <section class="slide" data-slide="45">
+      <h1>Token Counting</h1>
+      <p><code>_count_tokens</code> in <code>rag/dependencies.py</code> uses tiktoken (cl100k_base) when available to stay within model limits. Fallback: ~4 chars per token. Used when building context (stay under max_context_length) and for metrics (tokens_used).</p>
+      <div class="nav"><span class="slide-num">45 / 100</span><button onclick="prev()">Previous</button><button onclick="next()">Next</button></div>
+    </section>
+    <!-- 46 -->
+    <section class="slide" data-slide="46">
+      <h1>Tenant Document Count Cache</h1>
+      <p><code>_get_tenant_doc_count(tenant)</code> in document_retrieval caches the number of documents per tenant in Django cache (e.g. 60 s TTL) so retrieval logic doesn’t hit the DB for a simple count on every request.</p>
+      <div class="nav"><span class="slide-num">46 / 100</span><button onclick="prev()">Previous</button><button onclick="next()">Next</button></div>
+    </section>
+    <!-- 47 -->
+    <section class="slide" data-slide="47">
+      <h1>FallbackRetrievalStrategy</h1>
+      <p>If hybrid/keyword returns no results, the fallback strategy may try: broader keyword search (e.g. fewer terms, lower min_score), or other heuristics (e.g. recent documents). This reduces “no results” when the main strategy is too strict.</p>
+      <div class="nav"><span class="slide-num">47 / 100</span><button onclick="prev()">Previous</button><button onclick="next()">Next</button></div>
+    </section>
+    <!-- 48 -->
+    <section class="slide" data-slide="48">
+      <h1>NeverEmptyRetrievalStrategy</h1>
+      <p>When <code>RAG_NEVER_EMPTY</code> is True, a strategy at the end of the pipeline ensures something is always returned (e.g. top documents by date or a minimal set) so the LLM always has context and the user gets an answer rather than “no documents found.”</p>
+      <div class="nav"><span class="slide-num">48 / 100</span><button onclick="prev()">Previous</button><button onclick="next()">Next</button></div>
+    </section>
+    <!-- 49 -->
+    <section class="slide" data-slide="49">
+      <h1>MultifieldParser (Whoosh)</h1>
+      <p>Whoosh’s <code>MultifieldParser</code> parses the user query into a structured query over multiple schema fields. BrightArchive searches title, content, correspondent, type, notes, mime_type, original_filename, custom_fields so that metadata and full text both contribute to keyword match.</p>
+      <div class="nav"><span class="slide-num">49 / 100</span><button onclick="prev()">Previous</button><button onclick="next()">Next</button></div>
+    </section>
+    <!-- 50 -->
+    <section class="slide" data-slide="50">
+      <h1>Phrase Extraction</h1>
+      <p>Before building the Whoosh query, the code extracts quoted phrases from the question so that exact phrases (e.g. “child support”) are searched as phrases rather than separate terms. This improves precision for multi-word concepts.</p>
+      <div class="nav"><span class="slide-num">50 / 100</span><button onclick="prev()">Previous</button><button onclick="next()">Next</button></div>
+    </section>
+    <!-- 51-100: continue with more detail and summary -->
+    <section class="slide" data-slide="51">
+      <h1>RRF (Reciprocal Rank Fusion)</h1>
+      <p>When merging keyword and semantic result lists, RRF assigns a score based on reciprocal rank (1/rank) from each list and sums. So documents that appear in both lists get a boost; the final ordering balances lexical and semantic relevance.</p>
+      <div class="nav"><span class="slide-num">51 / 100</span><button onclick="prev()">Previous</button><button onclick="next()">Next</button></div>
+    </section>
+    <section class="slide" data-slide="52">
+      <h1>Chunk Enrichment</h1>
+      <p>Chunks can store: context_summary (short summary), hypothetical_questions (questions this chunk answers), keyphrases. Enrichment is done by management commands (e.g. enrich_existing_documents). Context and hypotheticals can have their own embeddings for better semantic match.</p>
+      <div class="nav"><span class="slide-num">52 / 100</span><button onclick="prev()">Previous</button><button onclick="next()">Next</button></div>
+    </section>
+    <section class="slide" data-slide="53">
+      <h1>Document Chunker</h1>
+      <p>Chunking logic lives in <code>document_chunker.py</code> and related code. Documents are split into overlapping or contiguous chunks (size/overlap from settings). Chunks are then embedded and stored in DocumentChunk; enrichment can be added later.</p>
+      <div class="nav"><span class="slide-num">53 / 100</span><button onclick="prev()">Previous</button><button onclick="next()">Next</button></div>
+    </section>
+    <section class="slide" data-slide="54">
+      <h1>Rerank Passages</h1>
+      <p>When passage-level reranking is enabled, a cross-encoder or similar model can re-score the top chunks per document against the query. This improves precision before sending context to the LLM and can reduce the number of chunks needed for a good answer.</p>
+      <div class="nav"><span class="slide-num">54 / 100</span><button onclick="prev()">Previous</button><button onclick="next()">Next</button></div>
+    </section>
+    <section class="slide" data-slide="55">
+      <h1>MMR Diversification</h1>
+      <p>Maximal Marginal Relevance (MMR) balances relevance and diversity: selected chunks are chosen so that each new chunk is relevant but not too similar to already selected ones. This reduces redundant context and can improve answer quality when many chunks are similar.</p>
+      <div class="nav"><span class="slide-num">55 / 100</span><button onclick="prev()">Previous</button><button onclick="next()">Next</button></div>
+    </section>
+    <section class="slide" data-slide="56">
+      <h1>Permission Checks</h1>
+      <p>Every document returned to the user is checked with <code>has_perms_owner_aware(request.user, 'documents.view_document', doc)</code>. So even if a document appears in the index or vector search, it is dropped from results if the user doesn’t have view permission (tenant + ownership/permissions).</p>
+      <div class="nav"><span class="slide-num">56 / 100</span><button onclick="prev()">Previous</button><button onclick="next()">Next</button></div>
+    </section>
+    <section class="slide" data-slide="57">
+      <h1>Superuser and Tenant</h1>
+      <p>Superusers can query across all tenants; in that case tenant context may be None and retrieval uses <code>Document.objects.all_tenants()</code>. Regular users always have a current tenant from middleware; Document manager then filters to that tenant automatically.</p>
+      <div class="nav"><span class="slide-num">57 / 100</span><button onclick="prev()">Previous</button><button onclick="next()">Next</button></div>
+    </section>
+    <section class="slide" data-slide="58">
+      <h1>Index and Schema</h1>
+      <p>The Whoosh index is built from document content and metadata; it is updated when documents are saved (via signals or tasks). Schema fields match MultifieldParser (title, content, etc.). Index path and maintenance are configured in settings and index module.</p>
+      <div class="nav"><span class="slide-num">58 / 100</span><button onclick="prev()">Previous</button><button onclick="next()">Next</button></div>
+    </section>
+    <section class="slide" data-slide="59">
+      <h1>Build Semantic Index Command</h1>
+      <p>Management commands like <code>build_semantic_index</code> (or FAISS/pgvector sync) (re)build the vector index from current DocumentChunk embeddings. Used after embedding model changes or bulk ingest. pgvector indexes are maintained via migrations and optional concurrent rebuild.</p>
+      <div class="nav"><span class="slide-num">59 / 100</span><button onclick="prev()">Previous</button><button onclick="next()">Next</button></div>
+    </section>
+    <section class="slide" data-slide="60">
+      <h1>Embedding Model</h1>
+      <p>Embeddings are produced by the configured model (e.g. OpenAI text-embedding, or a local model in hybrid_search). Dimension (e.g. 768) must match the index. Upgrade path: <code>upgrade_embedding_model</code> and reindex so all chunks use the new dimension.</p>
+      <div class="nav"><span class="slide-num">60 / 100</span><button onclick="prev()">Previous</button><button onclick="next()">Next</button></div>
+    </section>
+    <section class="slide" data-slide="61">
+      <h1>AI Provider for RAG</h1>
+      <p><code>get_rag_ai_provider()</code> returns the provider used for the main RAG answer (e.g. GPT-4, Claude, DeepSeek). A separate “fast” provider can be used for HyDE or other lightweight calls. Provider is selected via settings (e.g. BRIGHTARCHIVE_AI_PROVIDER, RAG model name).</p>
+      <div class="nav"><span class="slide-num">61 / 100</span><button onclick="prev()">Previous</button><button onclick="next()">Next</button></div>
+    </section>
+    <section class="slide" data-slide="62">
+      <h1>Retry and Backoff</h1>
+      <p><code>_call_api_with_retry</code> retries the LLM call with exponential backoff (e.g. 0.5s, 1s, 2s) up to AI_RAG_RETRY_ATTEMPTS. On final failure an AIProviderError is raised and the view returns 503. This improves resilience to transient API errors.</p>
+      <div class="nav"><span class="slide-num">62 / 100</span><button onclick="prev()">Previous</button><button onclick="next()">Next</button></div>
+    </section>
+    <section class="slide" data-slide="63">
+      <h1>Max Tokens and Temperature</h1>
+      <p>RAG calls use AI_RAG_MAX_TOKENS (e.g. 10000) and a low temperature (e.g. 0.3) for more deterministic, grounded answers. These can be overridden or tuned per provider in settings.</p>
+      <div class="nav"><span class="slide-num">63 / 100</span><button onclick="prev()">Previous</button><button onclick="next()">Next</button></div>
+    </section>
+    <section class="slide" data-slide="64">
+      <h1>Intent-Specific Prompts</h1>
+      <p>For COUNTING, the system prompt may ask for a single number and source; for LISTING, for bullets; for COMPARISON, for side-by-side; for FACTUAL, for a short fact with citation. PromptTemplateManager.get_system_prompt(intent) and get_user_prompt(...) return these strings.</p>
+      <div class="nav"><span class="slide-num">64 / 100</span><button onclick="prev()">Previous</button><button onclick="next()">Next</button></div>
+    </section>
+    <section class="slide" data-slide="65">
+      <h1>Legal Domain Flag</h1>
+      <p><code>_is_legal_domain_query</code> detects legal/court terminology (e.g. custody, support, petition, PA rules). When True, the system prompt adds legal expertise and the pre-rerank candidate count may be increased so more documents are considered before truncation.</p>
+      <div class="nav"><span class="slide-num">65 / 100</span><button onclick="prev()">Previous</button><button onclick="next()">Next</button></div>
+    </section>
+    <section class="slide" data-slide="66">
+      <h1>Normalized Sources</h1>
+      <p><code>_build_normalized_sources</code> turns (Document, score) list into a list of dicts with id, title, score (normalized 0–1), correspondent, type. Scores are min-max normalized for display so the UI can show relative relevance without negative or huge values.</p>
+      <div class="nav"><span class="slide-num">66 / 100</span><button onclick="prev()">Previous</button><button onclick="next()">Next</button></div>
+    </section>
+    <section class="slide" data-slide="67">
+      <h1>Throttling</h1>
+      <p>RAG endpoints use <code>RAGQueryThrottle</code> to limit request rate per user (or IP). This protects the AI provider and the app from abuse. Throttle rates are configurable.</p>
+      <div class="nav"><span class="slide-num">67 / 100</span><button onclick="prev()">Previous</button><button onclick="next()">Next</button></div>
+    </section>
+    <section class="slide" data-slide="68">
+      <h1>Benchmark RAG Latency</h1>
+      <p>Management command <code>benchmark_rag_latency</code> runs a set of representative queries (cold and warm) and reports latency percentiles. Used to compare before/after tuning (cache, index params, max_documents).</p>
+      <div class="nav"><span class="slide-num">68 / 100</span><button onclick="prev()">Previous</button><button onclick="next()">Next</button></div>
+    </section>
+    <section class="slide" data-slide="69">
+      <h1>Evaluate RAG</h1>
+      <p><code>evaluate_rag</code> (or similar) can run a query set and compare answers to expectations (e.g. for regression testing or quality monitoring). Complements latency benchmarks with correctness metrics.</p>
+      <div class="nav"><span class="slide-num">69 / 100</span><button onclick="prev()">Previous</button><button onclick="next()">Next</button></div>
+    </section>
+    <section class="slide" data-slide="70">
+      <h1>AI Metrics and Prometheus</h1>
+      <p>AI/RAG metrics (e.g. request count, latency, token usage, errors) can be exposed via <code>documents.ai_metrics</code> and a Prometheus endpoint (e.g. /api/metrics/). Enables dashboards and alerts on RAG health and cost.</p>
+      <div class="nav"><span class="slide-num">70 / 100</span><button onclick="prev()">Previous</button><button onclick="next()">Next</button></div>
+    </section>
+    <section class="slide" data-slide="71">
+      <h1>Config: max_documents / max_context_length</h1>
+      <p>AI_RAG_MAX_DOCUMENTS (default e.g. 150) caps how many documents are retrieved before context building. AI_RAG_MAX_CONTEXT_LENGTH (chars or token budget) caps the context string sent to the LLM. Both can be overridden per request in the API body.</p>
+      <div class="nav"><span class="slide-num">71 / 100</span><button onclick="prev()">Previous</button><button onclick="next()">Next</button></div>
+    </section>
+    <section class="slide" data-slide="72">
+      <h1>Config: Cache TTLs</h1>
+      <p>RAG_SEARCH_CACHE_TTL (minutes) and RAG_ANSWER_CACHE_TTL (minutes) control how long results live in Redis. RAG_SEMANTIC_CACHE_THRESHOLD (0–1) sets the similarity cutoff for semantic answer cache. RAG_ENABLE_MEMORY_CACHE / RAG_ENABLE_REDIS_CACHE / RAG_ENABLE_SEMANTIC_CACHE turn layers on or off.</p>
+      <div class="nav"><span class="slide-num">72 / 100</span><button onclick="prev()">Previous</button><button onclick="next()">Next</button></div>
+    </section>
+    <section class="slide" data-slide="73">
+      <h1>Config: RAG_NEVER_EMPTY</h1>
+      <p>When True, NeverEmptyRetrievalStrategy is appended to the pipeline so that retrieval never returns an empty list (fallback to e.g. recent docs). When False, the pipeline can return no documents and the answer step may return “no relevant documents.”</p>
+      <div class="nav"><span class="slide-num">73 / 100</span><button onclick="prev()">Previous</button><button onclick="next()">Next</button></div>
+    </section>
+    <section class="slide" data-slide="74">
+      <h1>Config: pgvector / Hybrid</h1>
+      <p>Settings (or feature flags) enable pgvector for semantic search and hybrid search. When pgvector is disabled, only keyword search is used unless a FAISS-based hybrid engine is configured. Hybrid improves recall (~10–12% in some setups) by combining keyword and vector.</p>
+      <div class="nav"><span class="slide-num">74 / 100</span><button onclick="prev()">Previous</button><button onclick="next()">Next</button></div>
+    </section>
+    <section class="slide" data-slide="75">
+      <h1>Document Type Filter in Query</h1>
+      <p>When the user asks about “fax” or “SMS” or “signature” documents, the query analyzer or retrieval can restrict to that document type. Context header then states “Document Type Filter: Fax — N total… Showing top K.” So the LLM knows the scope even if only a subset fits in context.</p>
+      <div class="nav"><span class="slide-num">75 / 100</span><button onclick="prev()">Previous</button><button onclick="next()">Next</button></div>
+    </section>
+    <section class="slide" data-slide="76">
+      <h1>Query Cleaning</h1>
+      <p><code>_clean_query_text</code> trims and normalizes the query (e.g. collapse whitespace, strip). Minimum length (e.g. 2 chars) is enforced; shorter queries are rejected with a warning and no retrieval. This avoids wasted work and odd behavior on junk input.</p>
+      <div class="nav"><span class="slide-num">76 / 100</span><button onclick="prev()">Previous</button><button onclick="next()">Next</button></div>
+    </section>
+    <section class="slide" data-slide="77">
+      <h1>Keyword Expansion</h1>
+      <p>Query processing can expand keywords with synonyms or related terms (e.g. “payment” → “payment, fee, invoice”) so that slight wording differences don’t miss relevant docs. Expansion is optional and can be tuned per domain.</p>
+      <div class="nav"><span class="slide-num">77 / 100</span><button onclick="prev()">Previous</button><button onclick="next()">Next</button></div>
+    </section>
+    <section class="slide" data-slide="78">
+      <h1>NLTK Fallback</h1>
+      <p>When NLTK is not available, QueryAnalyzer runs in fallback mode: intent may still be detected via regex, but keyword extraction may be simpler (e.g. tokenize + filter stopwords without full lemmatization). This keeps RAG working without NLTK.</p>
+      <div class="nav"><span class="slide-num">78 / 100</span><button onclick="prev()">Previous</button><button onclick="next()">Next</button></div>
+    </section>
+    <section class="slide" data-slide="79">
+      <h1>Complexity Flag</h1>
+      <p>Query analysis can set <code>is_complex</code> (e.g. multi-part questions, negation, temporal scope). Used for adaptive retrieval and for routing to agentic RAG when enabled. Simple factoid queries get smaller retrieval budget and standard RAG.</p>
+      <div class="nav"><span class="slide-num">79 / 100</span><button onclick="prev()">Previous</button><button onclick="next()">Next</button></div>
+    </section>
+    <section class="slide" data-slide="80">
+      <h1>Scoring and min_score</h1>
+      <p>Whoosh returns a relevance score per hit. Results below <code>min_score</code> (default 3.0) are dropped so only sufficiently relevant documents are passed to context building. This threshold can be tuned to balance recall and noise.</p>
+      <div class="nav"><span class="slide-num">80 / 100</span><button onclick="prev()">Previous</button><button onclick="next()">Next</button></div>
+    </section>
+    <section class="slide" data-slide="81">
+      <h1>Trigram Index</h1>
+      <p>Document content may have a trigram index (PostgreSQL) for fuzzy or full-text style searches used in retrieval or filtering. This speeds up queries that rely on partial or typo-tolerant match.</p>
+      <div class="nav"><span class="slide-num">81 / 100</span><button onclick="prev()">Previous</button><button onclick="next()">Next</button></div>
+    </section>
+    <section class="slide" data-slide="82">
+      <h1>Custom Field Indexes</h1>
+      <p>Conditional indexes on custom field value columns (date, integer, float) speed up filters and RAG context building when queries or filters use custom fields. Keeps tenant-scoped custom field search fast at scale.</p>
+      <div class="nav"><span class="slide-num">82 / 100</span><button onclick="prev()">Previous</button><button onclick="next()">Next</button></div>
+    </section>
+    <section class="slide" data-slide="83">
+      <h1>Serializers</h1>
+      <p>RAG request/response are validated and serialized by DRF serializers (e.g. RAGQueryRequestSerializer, response inline in the view). This ensures consistent API contract and validation errors (400) for bad input.</p>
+      <div class="nav"><span class="slide-num">83 / 100</span><button onclick="prev()">Previous</button><button onclick="next()">Next</button></div>
+    </section>
+    <section class="slide" data-slide="84">
+      <h1>Frontend Integration</h1>
+      <p>The Angular frontend calls POST /api/documents/rag/query (or stream) with the user’s question and displays the answer and sources. Sources are often clickable (link to document detail). Feedback (“was this helpful?”) can be sent to the AIQuery feedback endpoint.</p>
+      <div class="nav"><span class="slide-num">84 / 100</span><button onclick="prev()">Previous</button><button onclick="next()">Next</button></div>
+    </section>
+    <section class="slide" data-slide="85">
+      <h1>Error Handling in View</h1>
+      <p>AIProviderError → 503 with message. Other exceptions → 500 with generic message. In all error cases the view can still log to AIQuery (has_error=True, error_message=...). Never expose internal stack traces to the client.</p>
+      <div class="nav"><span class="slide-num">85 / 100</span><button onclick="prev()">Previous</button><button onclick="next()">Next</button></div>
+    </section>
+    <section class="slide" data-slide="86">
+      <h1>OperationalError and Tracking</h1>
+      <p>If the DB is unavailable when writing AIQuery (e.g. connection pool exhausted), the view catches OperationalError, logs it, and still returns the RAG response. So tracking failures don’t break the user-facing response.</p>
+      <div class="nav"><span class="slide-num">86 / 100</span><button onclick="prev()">Previous</button><button onclick="next()">Next</button></div>
+    </section>
+    <section class="slide" data-slide="87">
+      <h1>Per-Tenant AI Settings</h1>
+      <p>TenantAIConfig can override global AI settings per tenant (e.g. ai_enabled, max_content_length). _ai_setting() in the view reads the current tenant and returns the override or global value. So some tenants can have RAG disabled or different limits.</p>
+      <div class="nav"><span class="slide-num">87 / 100</span><button onclick="prev()">Previous</button><button onclick="next()">Next</button></div>
+    </section>
+    <section class="slide" data-slide="88">
+      <h1>Zero 500 Policy</h1>
+      <p>Document access and filtering must not return 500 for normal input. No tenant context → empty queryset or clear error. Invalid filter → 400. Document not found → 404. Cross-tenant violation → 403. Fallbacks (e.g. keyword-only when hybrid fails) keep RAG working.</p>
+      <div class="nav"><span class="slide-num">88 / 100</span><button onclick="prev()">Previous</button><button onclick="next()">Next</button></div>
+    </section>
+    <section class="slide" data-slide="89">
+      <h1>Files to Remember: Views</h1>
+      <p><code>documents/views/document_ai.py</code> — rag_query, rag_query_stream, and other AI actions. <code>documents/views/views_rag.py</code> — AI metrics, AI query history ViewSet. Both use tenant context and permission checks.</p>
+      <div class="nav"><span class="slide-num">89 / 100</span><button onclick="prev()">Previous</button><button onclick="next()">Next</button></div>
+    </section>
+    <section class="slide" data-slide="90">
+      <h1>Files to Remember: RAG Core</h1>
+      <p><code>documents/rag/service.py</code> — RAGService, get_rag_service. <code>documents/rag/answer_generation.py</code> — answer_with_rag, validation, confidence. <code>documents/rag/document_retrieval.py</code> — retrieve_documents, keyword path. <code>documents/rag/chunking.py</code> — build_context, chunks.</p>
+      <div class="nav"><span class="slide-num">90 / 100</span><button onclick="prev()">Previous</button><button onclick="next()">Next</button></div>
+    </section>
+    <section class="slide" data-slide="91">
+      <h1>Files to Remember: Search and Cache</h1>
+      <p><code>documents/rag/retrieval_strategies.py</code> — Hybrid, Fallback, NeverEmpty, Pipeline. <code>documents/hybrid_search.py</code> — pgvector/FAISS, get_hybrid_engine, get_pgvector_engine. <code>documents/rag_cache.py</code> — RAGCacheManager, MemoryCache, Redis, SemanticCache. <code>documents/rag_query_analyzer.py</code> — QueryAnalyzer, QueryIntent.</p>
+      <div class="nav"><span class="slide-num">91 / 100</span><button onclick="prev()">Previous</button><button onclick="next()">Next</button></div>
+    </section>
+    <section class="slide" data-slide="92">
+      <h1>Files to Remember: Prompts and Deps</h1>
+      <p><code>documents/rag_prompt_templates.py</code> — PromptTemplateManager, intent templates. <code>documents/rag/query_processing.py</code> — QueryProcessingMixin, phrase extraction, keyword handling. <code>documents/rag/dependencies.py</code> — token count, lazy hybrid/pgvector, open_index_searcher.</p>
+      <div class="nav"><span class="slide-num">92 / 100</span><button onclick="prev()">Previous</button><button onclick="next()">Next</button></div>
+    </section>
+    <section class="slide" data-slide="93">
+      <h1>RAG Performance Guide</h1>
+      <p>See <code>docs/RAG_QUERY_PERFORMANCE_GUIDE.md</code> for a non-technical summary of caching, hybrid search, HNSW tuning, chunk enrichment, query analyzer, fallbacks, limits, benchmarking, and streaming. Good reference for stakeholders and tuning.</p>
+      <div class="nav"><span class="slide-num">93 / 100</span><button onclick="prev()">Previous</button><button onclick="next()">Next</button></div>
+    </section>
+    <section class="slide" data-slide="94">
+      <h1>AI Complete Guide</h1>
+      <p><code>docs/AI_COMPLETE_GUIDE.md</code> covers provider setup (OpenAI, Anthropic, Ollama, DeepSeek, Qwen, Novita, aggregators), configuration, testing, monitoring, cost/quality/performance best practices, and troubleshooting. RAG is one use case of the shared AI stack.</p>
+      <div class="nav"><span class="slide-num">94 / 100</span><button onclick="prev()">Previous</button><button onclick="next()">Next</button></div>
+    </section>
+    <section class="slide" data-slide="95">
+      <h1>Summary: Request to Answer</h1>
+      <p>1) Validate & auth. 2) Optionally return cached answer. 3) Analyze query (intent, keywords). 4) Retrieve docs (keyword + semantic, merge, cache). 5) Build context from chunks (rerank, MMR). 6) Get intent-specific prompt. 7) Call LLM with retry. 8) Validate answer, normalize sources, confidence. 9) Cache result, log AIQuery, return JSON (or stream).</p>
+      <div class="nav"><span class="slide-num">95 / 100</span><button onclick="prev()">Previous</button><button onclick="next()">Next</button></div>
+    </section>
+    <section class="slide" data-slide="96">
+      <h1>Summary: Key Design Choices</h1>
+      <p>Multi-level cache (memory → Redis → semantic) for speed and cost. Hybrid retrieval (keyword + vector) with tenant-scoped pgvector. Strategy-based retrieval with fallbacks. Intent-aware prompts and adaptive retrieval budget. Tenant and permission checks at every step. No 500 on normal input; fallbacks keep RAG up.</p>
+      <div class="nav"><span class="slide-num">96 / 100</span><button onclick="prev()">Previous</button><button onclick="next()">Next</button></div>
+    </section>
+    <section class="slide" data-slide="97">
+      <h1>Summary: What Makes It “RAG”</h1>
+      <p>Retrieval: Whoosh + pgvector/FAISS, with RRF merge and optional HyDE. Augmentation: context string built from top chunks with clear Doc [id] boundaries. Generation: LLM called with that context and strict grounding rules. Citations and confidence complete the loop.</p>
+      <div class="nav"><span class="slide-num">97 / 100</span><button onclick="prev()">Previous</button><button onclick="next()">Next</button></div>
+    </section>
+    <section class="slide" data-slide="98">
+      <h1>Future: Agentic RAG</h1>
+      <p>Phase 3 agentic synthesis (multi-step decomposition, reflection, verification) is partially implemented; completing it would allow more complex questions to be answered with multiple retrieval and reasoning steps. See TODO_CATALOG and agentic_rag module.</p>
+      <div class="nav"><span class="slide-num">98 / 100</span><button onclick="prev()">Previous</button><button onclick="next()">Next</button></div>
+    </section>
+    <section class="slide" data-slide="99">
+      <h1>Future: GraphRAG / Neo4j</h1>
+      <p>Graph-based search has an in-memory backend; a persistent Neo4j backend would make graph RAG results durable and production-ready for relationship-heavy queries. See docs and TODO_CATALOG.</p>
+      <div class="nav"><span class="slide-num">99 / 100</span><button onclick="prev()">Previous</button><button onclick="next()">Next</button></div>
+    </section>
+    <section class="slide" data-slide="100">
+      <h1>End — How RAG Query Works</h1>
+      <p>You’ve seen the full path: API → validation → cache → query analysis → retrieval (keyword + semantic) → context building → intent-specific prompts → LLM → validation → cache &amp; tracking → response. For details, open the source files and docs listed in the previous slides.</p>
+      <div class="nav"><span class="slide-num">100 / 100</span><button onclick="prev()">Previous</button><button onclick="next()">Next</button></div>
+    </section>
+  </div>
+
+  <script>
+    const slides = document.querySelectorAll('.slide');
+    let current = 0;
+
+    function show(i) {
+      if (i < 0) i = 0;
+      if (i >= slides.length) i = slides.length - 1;
+      current = i;
+      slides.forEach((s, k) => s.classList.toggle('active', k === current));
+      const num = slides[current].querySelector('.slide-num');
+      if (num) num.textContent = (current + 1) + ' / 100';
+    }
+
+    function next() { show(current + 1); }
+    function prev() { show(current - 1); }
+
+    document.addEventListener('keydown', (e) => {
+      if (e.key === 'ArrowRight' || e.key === ' ') { e.preventDefault(); next(); }
+      else if (e.key === 'ArrowLeft') { e.preventDefault(); prev(); }
+    });
+
+    // Fix duplicate nav buttons: only the active slide's nav is visible, but all have same handlers
+    document.querySelectorAll('.nav button').forEach(btn => {
+      if (btn.textContent === 'Next') btn.onclick = next;
+      if (btn.textContent === 'Previous') btn.onclick = prev;
+    });
+  </script>
+</body>
+</html>

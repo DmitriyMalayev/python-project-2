@@ -1,0 +1,700 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>BrightArchive Flow in Detail — 100 Slides</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=DM+Sans:ital,opsz,wght@0,9..40,400;0,9..40,600;0,9..40,700;1,9..40,400&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet" />
+  <style>
+    :root {
+      --bg: #0f1419;
+      --surface: #1a2332;
+      --text: #e6edf3;
+      --muted: #8b949e;
+      --accent: #58a6ff;
+      --accent2: #3fb950;
+      --border: #30363d;
+    }
+    * { box-sizing: border-box; }
+    html, body { margin: 0; padding: 0; height: 100%; overflow: hidden; }
+    body {
+      font-family: 'DM Sans', system-ui, sans-serif;
+      background: var(--bg);
+      color: var(--text);
+      line-height: 1.5;
+    }
+    .slide {
+      display: none;
+      position: absolute;
+      inset: 0;
+      padding: 3rem 4rem;
+      flex-direction: column;
+      justify-content: center;
+    }
+    .slide.active { display: flex; }
+    .slide h1 { font-size: 2.25rem; margin: 0 0 1rem; color: var(--accent); }
+    .slide h2 { font-size: 1.5rem; margin: 1.5rem 0 0.75rem; color: var(--text); }
+    .slide h3 { font-size: 1.15rem; margin: 1rem 0 0.5rem; color: var(--muted); }
+    .slide p { margin: 0.5rem 0; color: var(--muted); max-width: 65ch; }
+    .slide ul, .slide ol { margin: 0.5rem 0; padding-left: 1.5rem; color: var(--muted); }
+    .slide li { margin: 0.25rem 0; }
+    .slide code, .slide .code { font-family: 'JetBrains Mono', monospace; font-size: 0.9em; background: var(--surface); padding: 0.15em 0.4em; border-radius: 4px; color: var(--accent2); }
+    .slide pre { background: var(--surface); padding: 1rem; border-radius: 8px; overflow-x: auto; font-size: 0.85rem; margin: 0.75rem 0; border: 1px solid var(--border); }
+    .slide .nav {
+      position: fixed;
+      bottom: 1.5rem;
+      right: 2rem;
+      display: flex;
+      align-items: center;
+      gap: 1rem;
+      font-size: 0.9rem;
+      color: var(--muted);
+    }
+    .slide .nav button {
+      background: var(--surface);
+      color: var(--text);
+      border: 1px solid var(--border);
+      padding: 0.5rem 1rem;
+      border-radius: 6px;
+      cursor: pointer;
+      font-family: inherit;
+    }
+    .slide .nav button:hover { background: var(--border); }
+    .slide-num { font-variant-numeric: tabular-nums; }
+  </style>
+</head>
+<body>
+  <div class="slides">
+    <!-- 1 -->
+    <section class="slide active" data-slide="1">
+      <h1>BrightArchive Flow in Detail</h1>
+      <p>100-slide technical walkthrough of the multi-tenant document management system: ingestion, processing, search, and AI.</p>
+      <p><strong>BrightArchive</strong> — Enterprise document scanning, indexing, archiving, and AI-powered search with complete tenant isolation.</p>
+      <div class="nav"><span class="slide-num">1 / 100</span><button onclick="prev()">Previous</button><button onclick="next()">Next</button></div>
+    </section>
+    <!-- 2 -->
+    <section class="slide" data-slide="2">
+      <h1>What This Deck Covers</h1>
+      <ul>
+        <li>System overview and technology stack</li>
+        <li>Multi-tenant architecture and tenant context</li>
+        <li>Document ingestion: consumer, Celery tasks, plugins</li>
+        <li>Parsing, OCR, chunking, and indexing</li>
+        <li>Mail processing and AllowedSender whitelist</li>
+        <li>Search (Whoosh, hybrid, pgvector) and RAG</li>
+        <li>Frontend, API, auth, and deployment</li>
+      </ul>
+      <div class="nav"><span class="slide-num">2 / 100</span><button onclick="prev()">Previous</button><button onclick="next()">Next</button></div>
+    </section>
+    <!-- 3 -->
+    <section class="slide" data-slide="3">
+      <h1>One-Sentence Summary</h1>
+      <p>BrightArchive ingests documents (upload, mail, watch folder), parses and OCRs them, stores tenant-isolated originals and archives, indexes for full-text and semantic search, and exposes a REST API plus Angular UI with optional RAG over your documents.</p>
+      <div class="nav"><span class="slide-num">3 / 100</span><button onclick="prev()">Previous</button><button onclick="next()">Next</button></div>
+    </section>
+    <!-- 4 -->
+    <section class="slide" data-slide="4">
+      <h1>High-Level Data Flow</h1>
+      <ol>
+        <li><strong>Ingest</strong>: File drop, API upload, mail fetch, or watched directory</li>
+        <li><strong>Consume</strong>: Celery <code>consume_file</code> task runs plugin chain (preflight, collate, barcode, workflow trigger, main consumer)</li>
+        <li><strong>Parse &amp; OCR</strong>: Tika, Tesseract, OCRmyPDF, etc. → text + thumbnails</li>
+        <li><strong>Store</strong>: Tenant-scoped paths under <code>media/tenants/{tenant_id}/</code></li>
+        <li><strong>Index</strong>: Whoosh full-text; optional pgvector/FAISS for semantic</li>
+        <li><strong>Search &amp; RAG</strong>: API and UI query documents; RAG retrieves chunks and calls LLM</li>
+      </ol>
+      <div class="nav"><span class="slide-num">4 / 100</span><button onclick="prev()">Previous</button><button onclick="next()">Next</button></div>
+    </section>
+    <!-- 5 -->
+    <section class="slide" data-slide="5">
+      <h1>Technology Stack</h1>
+      <ul>
+        <li><strong>Backend</strong>: Django 5.2+, Django REST Framework</li>
+        <li><strong>Frontend</strong>: Angular 20+, Bootstrap 5</li>
+        <li><strong>DB</strong>: PostgreSQL (e.g. AWS RDS)</li>
+        <li><strong>Queue</strong>: Celery + Redis</li>
+        <li><strong>Realtime</strong>: Django Channels + Redis</li>
+        <li><strong>AI</strong>: OpenAI/Anthropic/Ollama/DeepSeek/etc. for RAG</li>
+        <li><strong>Doc processing</strong>: Tesseract, Tika, PDF2Image, OCRmyPDF</li>
+      </ul>
+      <div class="nav"><span class="slide-num">5 / 100</span><button onclick="prev()">Previous</button><button onclick="next()">Next</button></div>
+    </section>
+    <!-- 6 -->
+    <section class="slide" data-slide="6">
+      <h1>Project Structure</h1>
+      <pre>brightarchive/
+├── src/
+│   ├── brightarchive/   # Core: settings, tenant models, middleware, context
+│   ├── documents/        # Document models, consumer, parsers, tasks, views, RAG
+│   ├── brightarchive_mail/
+│   ├── brightarchive_tesseract/
+│   ├── brightarchive_tika/
+│   └── brightarchive_text/
+├── src-ui/               # Angular app
+├── docs/, scripts/, docker/, tests/</pre>
+      <div class="nav"><span class="slide-num">6 / 100</span><button onclick="prev()">Previous</button><button onclick="next()">Next</button></div>
+    </section>
+    <!-- 7 -->
+    <section class="slide" data-slide="7">
+      <h1>Multi-Tenant Design</h1>
+      <p><strong>Shared database, row-level isolation</strong>: one PostgreSQL instance; every document-related row has a <code>tenant_id</code> foreign key. Tenant context is set per request (middleware) or per task (overrides).</p>
+      <p>Storage: <code>media/tenants/{tenant_id}/documents/...</code>. Queries use <code>TenantManager</code> so they are auto-filtered by current tenant.</p>
+      <div class="nav"><span class="slide-num">7 / 100</span><button onclick="prev()">Previous</button><button onclick="next()">Next</button></div>
+    </section>
+    <!-- 8 -->
+    <section class="slide" data-slide="8">
+      <h1>Tenant Model</h1>
+      <p>Core unit: <code>brightarchive.tenant_models.Tenant</code>. Fields include name, slug, is_active, settings (JSON). All document-related models (Document, Tag, Correspondent, DocumentType, StoragePath, CustomField, MailAccount, MailRule, etc.) have <code>tenant = ForeignKey(Tenant)</code> and use <code>TenantManager</code>.</p>
+      <div class="nav"><span class="slide-num">8 / 100</span><button onclick="prev()">Previous</button><button onclick="next()">Next</button></div>
+    </section>
+    <!-- 9 -->
+    <section class="slide" data-slide="9">
+      <h1>User–Tenant Link</h1>
+      <p><code>UserTenantMembership</code> links users to tenants with roles (Admin, Member, Viewer). Users can belong to multiple tenants; each membership can have a default tenant. Superusers bypass tenant checks and can see all tenants.</p>
+      <div class="nav"><span class="slide-num">9 / 100</span><button onclick="prev()">Previous</button><button onclick="next()">Next</button></div>
+    </section>
+    <!-- 10 -->
+    <section class="slide" data-slide="10">
+      <h1>Tenant Context (Thread-Local)</h1>
+      <p><code>brightarchive.tenant_context</code>: <code>get_current_tenant()</code>, <code>set_current_tenant(tenant)</code>, <code>clear_current_tenant()</code>, and <code>tenant_context(tenant)</code> context manager. Used so that inside a request or Celery task, all <code>Document.objects.filter(...)</code> are automatically scoped to that tenant.</p>
+      <div class="nav"><span class="slide-num">10 / 100</span><button onclick="prev()">Previous</button><button onclick="next()">Next</button></div>
+    </section>
+    <!-- 11 -->
+    <section class="slide" data-slide="11">
+      <h1>Tenant Middleware</h1>
+      <p><code>TenantMiddleware</code> (in <code>brightarchive/tenant_middleware.py</code>) runs early. It resolves tenant from header, session, subdomain, or query param; validates <code>user_has_tenant_access(user, tenant)</code>; sets thread-local tenant via <code>set_current_tenant(tenant)</code>. Caches tenant lookups for performance.</p>
+      <div class="nav"><span class="slide-num">11 / 100</span><button onclick="prev()">Previous</button><button onclick="next()">Next</button></div>
+    </section>
+    <!-- 12 -->
+    <section class="slide" data-slide="12">
+      <h1>TenantManager and Queries</h1>
+      <p>Models with <code>objects = TenantManager()</code> automatically filter by <code>get_current_tenant()</code>. So in API views, <code>Document.objects.all()</code> returns only current tenant's documents. In shell or tasks without context, use <code>Document.objects.all_tenants()</code> for cross-tenant or set context with <code>tenant_context(tenant)</code>.</p>
+      <div class="nav"><span class="slide-num">12 / 100</span><button onclick="prev()">Previous</button><button onclick="next()">Next</button></div>
+    </section>
+    <!-- 13 -->
+    <section class="slide" data-slide="13">
+      <h1>Strict Mode</h1>
+      <p><code>BRIGHTARCHIVE_MULTI_TENANT_STRICT=YES</code> (default): every document and related data must belong to a tenant. New documents get <code>tenant_id</code> from overrides or current context; tasks (e.g. consume_file) receive <code>overrides.tenant_id</code> and set <code>tenant_context(tenant)</code> at task start.</p>
+      <div class="nav"><span class="slide-num">13 / 100</span><button onclick="prev()">Previous</button><button onclick="next()">Next</button></div>
+    </section>
+    <!-- 14 -->
+    <section class="slide" data-slide="14">
+      <h1>Tenant Storage</h1>
+      <p><code>tenant_storage</code> and path logic ensure originals, archives, and thumbnails live under <code>media/tenants/{tenant_id}/documents/...</code>. File handling and URL generation use tenant-aware paths so one tenant never accesses another's files.</p>
+      <div class="nav"><span class="slide-num">14 / 100</span><button onclick="prev()">Previous</button><button onclick="next()">Next</button></div>
+    </section>
+    <!-- 15 -->
+    <section class="slide" data-slide="15">
+      <h1>Document Ingestion Entry Points</h1>
+      <ul>
+        <li><strong>API upload</strong>: POST to document upload endpoint → creates ConsumableDocument, enqueues <code>consume_file</code></li>
+        <li><strong>Watch folder</strong>: <code>document_consumer</code> management command watches CONSUMPTION_DIR, enqueues <code>consume_file</code> when files appear</li>
+        <li><strong>Mail</strong>: Mail worker fetches mail, creates ConsumableDocument per attachment, enqueues <code>consume_file</code> with tenant and mail metadata</li>
+        <li><strong>Importer</strong>: Management command for bulk import from a path</li>
+      </ul>
+      <div class="nav"><span class="slide-num">15 / 100</span><button onclick="prev()">Previous</button><button onclick="next()">Next</button></div>
+    </section>
+    <!-- 16 -->
+    <section class="slide" data-slide="16">
+      <h1>ConsumableDocument and Overrides</h1>
+      <p><code>ConsumableDocument</code> (data_models): wraps original file path (or file object), optional source (e.g. MailFetch). <code>DocumentMetadataOverrides</code>: optional filename, correspondent_id, document_type_id, tag_ids, tenant_id, owner_id, custom field values, etc. These are passed into <code>consume_file</code> so the consumer can apply defaults or mail-derived metadata.</p>
+      <div class="nav"><span class="slide-num">16 / 100</span><button onclick="prev()">Previous</button><button onclick="next()">Next</button></div>
+    </section>
+    <!-- 17 -->
+    <section class="slide" data-slide="17">
+      <h1>consume_file Task (Celery)</h1>
+      <p>In <code>documents/tasks.py</code>: <code>@shared_task(bind=True) def consume_file(self, input_doc, overrides=None)</code>. Sets <code>tenant_context(tenant)</code> from <code>overrides.tenant_id</code>. Runs a list of plugins in order inside a temporary directory and with a <code>ProgressManager</code> for status updates.</p>
+      <div class="nav"><span class="slide-num">17 / 100</span><button onclick="prev()">Previous</button><button onclick="next()">Next</button></div>
+    </section>
+    <!-- 18 -->
+    <section class="slide" data-slide="18">
+      <h1>Plugin Chain (Order)</h1>
+      <ol>
+        <li><code>ConsumerPreflightPlugin</code> — duplicate check, file type, etc.</li>
+        <li><code>CollatePlugin</code> — double-sided / collation</li>
+        <li><code>BarcodePlugin</code> — split on barcodes</li>
+        <li><code>WorkflowTriggerPlugin</code> — match workflow triggers</li>
+        <li><code>ConsumerPlugin</code> — main parse, save, thumbnail, post-consume script</li>
+      </ol>
+      <p>Each plugin can modify <code>metadata</code> for the next; any can raise <code>StopConsumeTaskError</code> to exit early.</p>
+      <div class="nav"><span class="slide-num">18 / 100</span><button onclick="prev()">Previous</button><button onclick="next()">Next</button></div>
+    </section>
+    <!-- 19 -->
+    <section class="slide" data-slide="19">
+      <h1>ConsumerPreflightPlugin</h1>
+      <p>Checks: file exists, supported type, not already consumed (checksum), ASN range if applicable. Can skip or fail before any heavy work. Reduces duplicate processing and invalid inputs.</p>
+      <div class="nav"><span class="slide-num">19 / 100</span><button onclick="prev()">Previous</button><button onclick="next()">Next</button></div>
+    </section>
+    <!-- 20 -->
+    <section class="slide" data-slide="20">
+      <h1>ConsumerPlugin — Main Flow</h1>
+      <p>In <code>documents/consumer.py</code>. Runs pre-consume script if configured; copies file to working path; parses with <code>DocumentParser</code> (Tika, Tesseract, etc.); extracts date; optionally runs classifier for correspondent/type/tags; saves <code>Document</code> with tenant; generates thumbnail; runs post-consume script; sends progress. On success, document is in DB and on disk.</p>
+      <div class="nav"><span class="slide-num">20 / 100</span><button onclick="prev()">Previous</button><button onclick="next()">Next</button></div>
+    </section>
+    <!-- 21 -->
+    <section class="slide" data-slide="21">
+      <h1>Parser Selection</h1>
+      <p><code>get_parser_class_for_mime_type(mime_type)</code> in <code>documents/parsers.py</code> returns the right parser: Tika for Office/PDF, Tesseract for images, OCRmyPDF when applicable, plain text, etc. Parser produces text content and optionally page images; consumer uses this for <code>Document.content</code> and thumbnail generation.</p>
+      <div class="nav"><span class="slide-num">21 / 100</span><button onclick="prev()">Previous</button><button onclick="next()">Next</button></div>
+    </section>
+    <!-- 22 -->
+    <section class="slide" data-slide="22">
+      <h1>Document Model (Core Fields)</h1>
+      <p><code>Document</code>: tenant, title, content (full text), correspondent, document_type, created, added, modified, original_filename, archive_filename, checksum, storage_path, owner, tags (M2M), custom fields (via CustomFieldInstance), etc. Soft delete via <code>deleted_at</code>. All tenant-scoped.</p>
+      <div class="nav"><span class="slide-num">22 / 100</span><button onclick="prev()">Previous</button><button onclick="next()">Next</button></div>
+    </section>
+    <!-- 23 -->
+    <section class="slide" data-slide="23">
+      <h1>Signals After Save</h1>
+      <p>On document save, signals trigger: index update (Whoosh), optional re-index for semantic (pgvector/FAISS), workflow runs, cache invalidation. Handlers in <code>documents/signals/handlers.py</code> (e.g. <code>run_workflows</code>, cleanup on delete). Ensures search and workflows stay in sync with document state.</p>
+      <div class="nav"><span class="slide-num">23 / 100</span><button onclick="prev()">Previous</button><button onclick="next()">Next</button></div>
+    </section>
+    <!-- 24 -->
+    <section class="slide" data-slide="24">
+      <h1>Document Consumer Command (Watch)</h1>
+      <p><code>manage.py document_consumer</code>: watches <code>CONSUMPTION_DIR</code> (polling or inotify). When a file appears and is stable (unmodified for a few seconds), it builds <code>ConsumableDocument</code> and <code>DocumentMetadataOverrides</code> (e.g. tags from path), then calls <code>consume_file.delay(...)</code>. Runs as a long-lived process beside Celery workers.</p>
+      <div class="nav"><span class="slide-num">24 / 100</span><button onclick="prev()">Previous</button><button onclick="next()">Next</button></div>
+    </section>
+    <!-- 25 -->
+    <section class="slide" data-slide="25">
+      <h1>Tags From Path</h1>
+      <p>When consuming from watch folder, directory structure under CONSUMPTION_DIR can define tags: each directory name becomes a tag (created if needed, tenant-scoped). So <code>/consume/Inbox/2024/</code> can add tags "Inbox" and "2024" to the document. Implemented in the consumer command's path-to-tag logic.</p>
+      <div class="nav"><span class="slide-num">25 / 100</span><button onclick="prev()">Previous</button><button onclick="next()">Next</button></div>
+    </section>
+    <!-- 26 -->
+    <section class="slide" data-slide="26">
+      <h1>Mail: One Account + One Rule Per Tenant</h1>
+      <p>Production pattern: each tenant has one mail account and one mail rule. Mail worker runs per account; when it fetches mail it filters by AllowedSender whitelist, then for each allowed attachment creates a ConsumableDocument with tenant and metadata (e.g. correspondent from recipient), and enqueues <code>consume_file</code> with overrides.</p>
+      <div class="nav"><span class="slide-num">26 / 100</span><button onclick="prev()">Previous</button><button onclick="next()">Next</button></div>
+    </section>
+    <!-- 27 -->
+    <section class="slide" data-slide="27">
+      <h1>AllowedSender Whitelist</h1>
+      <p>Only emails from whitelisted senders are processed. <code>AllowedSender</code> (brightarchive_mail): email_address, source_application (brightsend/brightfax/brightsign/other), is_active, is_development. This prevents arbitrary mail from creating documents and aligns with Bright ecosystem (BrightSend, BrightFax, BrightSign).</p>
+      <div class="nav"><span class="slide-num">27 / 100</span><button onclick="prev()">Previous</button><button onclick="next()">Next</button></div>
+    </section>
+    <!-- 28 -->
+    <section class="slide" data-slide="28">
+      <h1>Document Type and Correspondent (Mail)</h1>
+      <p>Documents from mail must be classified as Fax, Signature, or SMS (never "Private"). Correspondent for whitelisted senders is the <strong>recipient</strong> (who the document was sent to), not the sender. Document type comes from source_application mapping (e.g. brightfax → Fax).</p>
+      <div class="nav"><span class="slide-num">28 / 100</span><button onclick="prev()">Previous</button><button onclick="next()">Next</button></div>
+    </section>
+    <!-- 29 -->
+    <section class="slide" data-slide="29">
+      <h1>Email Metadata Extraction</h1>
+      <p><code>EmailMetadataExtractor</code> in brightarchive_mail populates custom fields from email headers/body (e.g. from, to, date, message_id, transaction_id). Only allowed field names from <code>FIELD_DEFINITIONS</code> are used. Custom fields are created per tenant and attached to the document via CustomFieldInstance.</p>
+      <div class="nav"><span class="slide-num">29 / 100</span><button onclick="prev()">Previous</button><button onclick="next()">Next</button></div>
+    </section>
+    <!-- 30 -->
+    <section class="slide" data-slide="30">
+      <h1>Parsers in Detail: Tika</h1>
+      <p>brightarchive_tika: Apache Tika for Office (DOCX, XLSX, etc.) and PDF text extraction. Runs as subprocess or server. Output is parsed and stored as document content. Used when mime type indicates Office or PDF and no OCR is required.</p>
+      <div class="nav"><span class="slide-num">30 / 100</span><button onclick="prev()">Previous</button><button onclick="next()">Next</button></div>
+    </section>
+    <!-- 31 -->
+    <section class="slide" data-slide="31">
+      <h1>Parsers: Tesseract (OCR)</h1>
+      <p>brightarchive_tesseract: Tesseract OCR for images and image-only PDFs. Produces text layer and optionally searchable PDF. Language and options configurable. Critical for scanned documents and photos.</p>
+      <div class="nav"><span class="slide-num">31 / 100</span><button onclick="prev()">Previous</button><button onclick="next()">Next</button></div>
+    </section>
+    <!-- 32 -->
+    <section class="slide" data-slide="32">
+      <h1>Parsers: OCRmyPDF and PDF</h1>
+      <p>OCRmyPDF can add OCR layer to existing PDFs. PDF2Image used for rendering pages to images when needed. Parser pipeline chooses the right combination so that final <code>Document.content</code> has searchable text and archive (if applicable) is PDF.</p>
+      <div class="nav"><span class="slide-num">32 / 100</span><button onclick="prev()">Previous</button><button onclick="next()">Next</button></div>
+    </section>
+    <!-- 33 -->
+    <section class="slide" data-slide="33">
+      <h1>Classifier (Optional)</h1>
+      <p>Document classifier: ML model trained per tenant (or shared) to suggest correspondent, document type, and tags from content. <code>load_classifier()</code> loads from <code>MODEL_FILE</code>; cache invalidated when file mtime changes. Used during consumer if enabled; overrides can still override suggestions.</p>
+      <div class="nav"><span class="slide-num">33 / 100</span><button onclick="prev()">Previous</button><button onclick="next()">Next</button></div>
+    </section>
+    <!-- 34 -->
+    <section class="slide" data-slide="34">
+      <h1>train_classifier Task</h1>
+      <p>Celery task <code>train_classifier</code> (and <code>_train_classifier_for_tenant</code>) trains the model from existing documents (correspondent, type, tags as labels). Dispatched per tenant when multi-tenant. Scheduled or on-demand. After training, new documents can get auto-suggested metadata.</p>
+      <div class="nav"><span class="slide-num">34 / 100</span><button onclick="prev()">Previous</button><button onclick="next()">Next</button></div>
+    </section>
+    <!-- 35 -->
+    <section class="slide" data-slide="35">
+      <h1>Chunking for RAG</h1>
+      <p><code>document_chunker</code>: splits document content into chunks (e.g. by paragraph or token limit) for embedding and retrieval. Chunks are stored or computed on the fly; used by RAG to build context for the LLM. Chunk boundaries and overlap are configurable to balance context and precision.</p>
+      <div class="nav"><span class="slide-num">35 / 100</span><button onclick="prev()">Previous</button><button onclick="next()">Next</button></div>
+    </section>
+    <!-- 36 -->
+    <section class="slide" data-slide="36">
+      <h1>Whoosh Full-Text Index</h1>
+      <p><code>documents/index.py</code>: Whoosh index for full-text search. Fields: title, content, correspondent, document_type, tags, notes, custom fields, etc. Index is tenant-aware (tenant id in index or filtered at query time). <code>index_reindex</code> task rebuilds index; updates happen on document save via signals.</p>
+      <div class="nav"><span class="slide-num">36 / 100</span><button onclick="prev()">Previous</button><button onclick="next()">Next</button></div>
+    </section>
+    <!-- 37 -->
+    <section class="slide" data-slide="37">
+      <h1>Hybrid Search (Keyword + Semantic)</h1>
+      <p><code>documents/hybrid_search.py</code>: combines Whoosh keyword search with vector search (pgvector or FAISS). Embeddings from document chunks; query is embedded and both keyword and vector results are merged (e.g. RRF). Used by RAG retrieval pipeline for better recall.</p>
+      <div class="nav"><span class="slide-num">37 / 100</span><button onclick="prev()">Previous</button><button onclick="next()">Next</button></div>
+    </section>
+    <!-- 38 -->
+    <section class="slide" data-slide="38">
+      <h1>Document API (REST)</h1>
+      <p>DRF ViewSets in <code>documents/views/</code>: DocumentViewSet (list, create, retrieve, update, destroy, upload, download, thumb), TagViewSet, CorrespondentViewSet, DocumentTypeViewSet, etc. All use TenantManager-backed querysets; permission classes enforce tenant access. Filtering by custom fields, date, correspondent, tags is supported.</p>
+      <div class="nav"><span class="slide-num">38 / 100</span><button onclick="prev()">Previous</button><button onclick="next()">Next</button></div>
+    </section>
+    <!-- 39 -->
+    <section class="slide" data-slide="39">
+      <h1>Document Filters</h1>
+      <p><code>documents/filters.py</code>: Filter classes for list views — custom field filters (<code>CustomFieldQueryFilter</code>, <code>CustomFieldKeyValueFilter</code>), date filters, tag/correspondent/type filters. Query params drive Django ORM filters. Zero-500 policy: invalid or missing custom field returns empty results, not 500.</p>
+      <div class="nav"><span class="slide-num">39 / 100</span><button onclick="prev()">Previous</button><button onclick="next()">Next</button></div>
+    </section>
+    <!-- 40 -->
+    <section class="slide" data-slide="40">
+      <h1>RAG Query Endpoint</h1>
+      <p>POST <code>/api/documents/rag/query</code> (or rag/query/stream). Request: query text, optional max_documents/max_context_length. Flow: validate user and tenant, check circuit breaker, call <code>rag_service.answer_with_rag()</code>. Response: answer, sources, confidence. See RAG slideshow for full pipeline.</p>
+      <div class="nav"><span class="slide-num">40 / 100</span><button onclick="prev()">Previous</button><button onclick="next()">Next</button></div>
+    </section>
+    <!-- 41 -->
+    <section class="slide" data-slide="41">
+      <h1>RAG Pipeline Summary</h1>
+      <p>answer_with_rag: (1) validate user/tenant (2) optional cache hit (memory/Redis/semantic) (3) query analysis (intent, keywords) (4) retrieve documents (hybrid strategy: keyword + semantic, merge) (5) build context from chunks (6) get intent-specific prompt (7) LLM call with retry (8) validate answer, attach sources, confidence (9) cache and return.</p>
+      <div class="nav"><span class="slide-num">41 / 100</span><button onclick="prev()">Previous</button><button onclick="next()">Next</button></div>
+    </section>
+    <!-- 42 -->
+    <section class="slide" data-slide="42">
+      <h1>Custom Fields (Model)</h1>
+      <p><code>CustomField</code>: tenant, name (unique per tenant), data_type. <code>CustomFieldInstance</code>: tenant, document, field, value_string/value_int/value_float/value_bool/value_date. Both use TenantManager. Custom fields are used for filtering and display; mail metadata populates them from email headers.</p>
+      <div class="nav"><span class="slide-num">42 / 100</span><button onclick="prev()">Previous</button><button onclick="next()">Next</button></div>
+    </section>
+    <!-- 43 -->
+    <section class="slide" data-slide="43">
+      <h1>Workflows</h1>
+      <p>Workflow: tenant-scoped; has triggers (e.g. document consumed, tag added) and actions (add tag, set correspondent, etc.). WorkflowTriggerPlugin matches document to triggers; signal handlers run workflows after save. Enables automation (e.g. "when from Inbox, add tag Pending").</p>
+      <div class="nav"><span class="slide-num">43 / 100</span><button onclick="prev()">Previous</button><button onclick="next()">Next</button></div>
+    </section>
+    <!-- 44 -->
+    <section class="slide" data-slide="44">
+      <h1>Storage Paths</h1>
+      <p>StoragePath: tenant-scoped virtual folder used for organization and optional file system layout. Documents can be assigned a storage path; export and path generation can use it. Complements tags and correspondents for structure.</p>
+      <div class="nav"><span class="slide-num">44 / 100</span><button onclick="prev()">Previous</button><button onclick="next()">Next</button></div>
+    </section>
+    <!-- 45 -->
+    <section class="slide" data-slide="45">
+      <h1>Progress and WebSockets</h1>
+      <p>Consume task progress is sent via ProgressManager (e.g. to Redis or in-memory). Frontend can subscribe to task status via WebSockets (Django Channels). Consumers in <code>brightarchive/consumers.py</code> handle connection and push updates so the UI shows "Parsing...", "Saving...", etc.</p>
+      <div class="nav"><span class="slide-num">45 / 100</span><button onclick="prev()">Previous</button><button onclick="next()">Next</button></div>
+    </section>
+    <!-- 46 -->
+    <section class="slide" data-slide="46">
+      <h1>Angular App Structure</h1>
+      <p>src-ui: Angular 20+ with Bootstrap 5. Components for document list, viewer, editor, upload, settings. Services call REST API; auth (e.g. OAuth/SSO) redirects to backend then back to frontend. Tenant is implied by session; no tenant switcher for regular users (display-only tenant info for superusers).</p>
+      <div class="nav"><span class="slide-num">46 / 100</span><button onclick="prev()">Previous</button><button onclick="next()">Next</button></div>
+    </section>
+    <!-- 47 -->
+    <section class="slide" data-slide="47">
+      <h1>Frontend Build and Deployment</h1>
+      <p>Production: <code>ng build --configuration=production</code> outputs to <code>src/documents/static/frontend/</code>. Docker bind-mounts this into nginx; nginx serves the static files. No collectstatic needed for frontend assets. After any frontend change, rebuild and hard-refresh browser to avoid stale cache.</p>
+      <div class="nav"><span class="slide-num">47 / 100</span><button onclick="prev()">Previous</button><button onclick="next()">Next</button></div>
+    </section>
+    <!-- 48 -->
+    <section class="slide" data-slide="48">
+      <h1>Authentication</h1>
+      <p>Django allauth and/or SSO (e.g. Keycloak). Login flow can redirect to external IdP then back to Django; session holds user and tenant. API uses session or token auth; DRF permission classes enforce IsAuthenticated and tenant access. Superusers bypass tenant checks.</p>
+      <div class="nav"><span class="slide-num">48 / 100</span><button onclick="prev()">Previous</button><button onclick="next()">Next</button></div>
+    </section>
+    <!-- 49 -->
+    <section class="slide" data-slide="49">
+      <h1>Docker Layout</h1>
+      <p>docker-compose: webserver (Django + gunicorn), celery worker, celery beat, redis, (optional) channels. No local DB container when using AWS RDS. Environment variables (BRIGHTARCHIVE_*) configure DB, Redis, secret key, multi-tenant flags, AI, mail, etc.</p>
+      <div class="nav"><span class="slide-num">49 / 100</span><button onclick="prev()">Previous</button><button onclick="next()">Next</button></div>
+    </section>
+    <!-- 50 -->
+    <section class="slide" data-slide="50">
+      <h1>Key Settings</h1>
+      <p>BRIGHTARCHIVE_MULTI_TENANT_ENABLED, BRIGHTARCHIVE_MULTI_TENANT_STRICT, BRIGHTARCHIVE_SECRET_KEY, BRIGHTARCHIVE_REDIS_URL, BRIGHTARCHIVE_DBHOST/DBPORT/DBNAME/DBUSER/DBPASSWORD, CONSUMPTION_DIR, SCRATCH_DIR, BRIGHTARCHIVE_AI_ENABLED, OPENAI_API_KEY (or other provider). See .env and docker-compose.</p>
+      <div class="nav"><span class="slide-num">50 / 100</span><button onclick="prev()">Previous</button><button onclick="next()">Next</button></div>
+    </section>
+    <!-- 51-60: Deeper flows -->
+    <section class="slide" data-slide="51">
+      <h1>Pre-Consume and Post-Consume Scripts</h1>
+      <p>Optional scripts: PRE_CONSUME_SCRIPT runs before parsing (receives file path; can transform file). POST_CONSUME_SCRIPT runs after document is saved (receives document id, paths, metadata). Environment variables (DOCUMENT_ID, DOCUMENT_FILE_NAME, etc.) are set. Used for custom integrations and cleanup.</p>
+      <div class="nav"><span class="slide-num">51 / 100</span><button onclick="prev()">Previous</button><button onclick="next()">Next</button></div>
+    </section>
+    <section class="slide" data-slide="52">
+      <h1>Duplicate Detection</h1>
+      <p>Consumer checks checksum (and optionally ASN) to avoid re-consuming the same file. If document already exists (or in trash), preflight plugin can skip or fail. For mail attachments, duplicate errors are sometimes treated as soft skip so other attachments in the same email still process.</p>
+      <div class="nav"><span class="slide-num">52 / 100</span><button onclick="prev()">Previous</button><button onclick="next()">Next</button></div>
+    </section>
+    <section class="slide" data-slide="53">
+      <h1>Redis Lock During Consume</h1>
+      <p>To prevent two workers from consuming the same file, consumer can take a Redis lock keyed by file path or checksum. <code>_get_redis_lock</code> in consumer.py; lock is held for the duration of the consume. If Redis is unavailable, lock is skipped (graceful degradation).</p>
+      <div class="nav"><span class="slide-num">53 / 100</span><button onclick="prev()">Previous</button><button onclick="next()">Next</button></div>
+    </section>
+    <section class="slide" data-slide="54">
+      <h1>Thumbnail Generation</h1>
+      <p>After parsing, first page (or first image) is rendered to a small image and stored in tenant media. Path: thumbnail under tenant documents. Used in list views and previews. Format and size configurable.</p>
+      <div class="nav"><span class="slide-num">54 / 100</span><button onclick="prev()">Previous</button><button onclick="next()">Next</button></div>
+    </section>
+    <section class="slide" data-slide="55">
+      <h1>Archive vs Original</h1>
+      <p>Original file is kept as uploaded; if the parser produces a "better" archive (e.g. searchable PDF), it is stored as archive_filename. Both paths are tenant-scoped. Download can serve archive if present else original.</p>
+      <div class="nav"><span class="slide-num">55 / 100</span><button onclick="prev()">Previous</button><button onclick="next()">Next</button></div>
+    </section>
+    <section class="slide" data-slide="56">
+      <h1>Soft Delete</h1>
+      <p>Documents use soft delete (deleted_at). Queries exclude soft-deleted by default. Trash and restore flows set/clear deleted_at. Index and caches are updated so deleted documents do not appear in search. Cleanup can later purge files and rows if desired.</p>
+      <div class="nav"><span class="slide-num">56 / 100</span><button onclick="prev()">Previous</button><button onclick="next()">Next</button></div>
+    </section>
+    <section class="slide" data-slide="57">
+      <h1>Permissions and Ownership</h1>
+      <p>Document has owner (User). Permissions: set_permissions_for_object can assign view/change to users and groups. Used for sharing within tenant. API filters documents by user permissions; superusers see all within tenant.</p>
+      <div class="nav"><span class="slide-num">57 / 100</span><button onclick="prev()">Previous</button><button onclick="next()">Next</button></div>
+    </section>
+    <section class="slide" data-slide="58">
+      <h1>Barcode Plugin</h1>
+      <p>BarcodePlugin: scans pages for barcodes and can split the document into multiple documents at barcode boundaries. Useful for batch scans where one physical stack is multiple logical documents. Runs after collation, before main consumer (per split).</p>
+      <div class="nav"><span class="slide-num">58 / 100</span><button onclick="prev()">Previous</button><button onclick="next()">Next</button></div>
+    </section>
+    <section class="slide" data-slide="59">
+      <h1>Collate Plugin</h1>
+      <p>CollatePlugin: handles double-sided scanning (reorder pages) and multi-doc collation. Ensures page order is correct before parsing. Output is a single working file (or multiple) for downstream plugins.</p>
+      <div class="nav"><span class="slide-num">59 / 100</span><button onclick="prev()">Previous</button><button onclick="next()">Next</button></div>
+    </section>
+    <section class="slide" data-slide="60">
+      <h1>Workflow Trigger Matching</h1>
+      <p>WorkflowTriggerPlugin: evaluates document (path, filename, or content) against workflow triggers (filters). If a trigger matches, the workflow is queued to run after save. Enables "if filename contains 'invoice' then add tag Invoices".</p>
+      <div class="nav"><span class="slide-num">60 / 100</span><button onclick="prev()">Previous</button><button onclick="next()">Next</button></div>
+    </section>
+    <!-- 61-70 -->
+    <section class="slide" data-slide="61">
+      <h1>Mail Account and Rule (Per Tenant)</h1>
+      <p>MailAccount: IMAP (or OAuth) settings, tenant. MailRule: which folder, filter, action (mark read, delete), document type/correspondent/tag defaults. One rule per tenant in simplified config. Worker runs periodically (Celery beat) or on demand.</p>
+      <div class="nav"><span class="slide-num">61 / 100</span><button onclick="prev()">Previous</button><button onclick="next()">Next</button></div>
+    </section>
+    <section class="slide" data-slide="62">
+      <h1>Never Delete Mail Without Consent</h1>
+      <p>Rule: never delete mail accounts or rules without explicit user authorization. Production config uses one account + one rule per tenant; see docs/MAIL_CONFIG_SIMPLIFIED.md. Avoids accidental data loss and supports audit.</p>
+      <div class="nav"><span class="slide-num">62 / 100</span><button onclick="prev()">Previous</button><button onclick="next()">Next</button></div>
+    </section>
+    <section class="slide" data-slide="63">
+      <h1>Index Update on Save</h1>
+      <p>Post-save signal calls index update: <code>index.update_document(writer, document)</code> or queues a small task. Whoosh index is updated so new content is searchable. For semantic, re-embedding and pgvector/FAISS update may run async.</p>
+      <div class="nav"><span class="slide-num">63 / 100</span><button onclick="prev()">Previous</button><button onclick="next()">Next</button></div>
+    </section>
+    <section class="slide" data-slide="64">
+      <h1>index_optimize Task</h1>
+      <p>Periodic Celery task <code>index_optimize</code>: runs Whoosh index optimize (merge segments, reduce I/O). Scheduled via beat. Keeps search performance good as document count grows.</p>
+      <div class="nav"><span class="slide-num">64 / 100</span><button onclick="prev()">Previous</button><button onclick="next()">Next</button></div>
+    </section>
+    <section class="slide" data-slide="65">
+      <h1>RAG Retrieval Strategies</h1>
+      <p>RetrievalPipeline: HybridRetrievalStrategy (keyword + semantic, RRF merge), FallbackRetrievalStrategy, NeverEmptyRetrievalStrategy. Tenant and user are passed so results are always scoped. Cache for search results (by query + tenant + user) shortens repeated queries.</p>
+      <div class="nav"><span class="slide-num">65 / 100</span><button onclick="prev()">Previous</button><button onclick="next()">Next</button></div>
+    </section>
+    <section class="slide" data-slide="66">
+      <h1>Query Analyzer (RAG)</h1>
+      <p>QueryAnalyzer: intent (COUNTING, LISTING, FINDING, etc.), keywords, complexity. Used to choose retrieval budget and prompt. Some intents get direct DB path (e.g. "how many" → count; "most pages" → order by page_count) without full retrieval.</p>
+      <div class="nav"><span class="slide-num">66 / 100</span><button onclick="prev()">Previous</button><button onclick="next()">Next</button></div>
+    </section>
+    <section class="slide" data-slide="67">
+      <h1>RAG Cache Layers</h1>
+      <p>Memory (LRU) → Redis → optional semantic cache. Keys include tenant + user + query (and optional context hash). Answer cache TTL longer than search cache. On hit, return cached answer and sources without retrieval or LLM.</p>
+      <div class="nav"><span class="slide-num">67 / 100</span><button onclick="prev()">Previous</button><button onclick="next()">Next</button></div>
+    </section>
+    <section class="slide" data-slide="68">
+      <h1>AI Providers (RAG)</h1>
+      <p>OpenAI, Anthropic, Ollama, DeepSeek, Qwen, Novita, etc. Configured via env (e.g. OPENAI_API_KEY). RAG service calls provider with system prompt + context + question; response is validated and sources attached. Circuit breaker stops calls if provider is failing repeatedly.</p>
+      <div class="nav"><span class="slide-num">68 / 100</span><button onclick="prev()">Previous</button><button onclick="next()">Next</button></div>
+    </section>
+    <section class="slide" data-slide="69">
+      <h1>Zero 500 Policy</h1>
+      <p>Document access and filtering must not return 500. No tenant context → empty queryset. Custom field not found → empty results. Invalid filter → 400. Document not found → 404. Cross-tenant access → 403. Defensive checks in views and filters.</p>
+      <div class="nav"><span class="slide-num">69 / 100</span><button onclick="prev()">Previous</button><button onclick="next()">Next</button></div>
+    </section>
+    <section class="slide" data-slide="70">
+      <h1>Serializers and Validation</h1>
+      <p>documents/serialisers.py: DocumentSerializer, upload serializers, RAG request/response. Handles nested tags, correspondent, custom fields. DRF issue #7173 workarounds exist (see .cursorrules); validate input and return consistent JSON for frontend.</p>
+      <div class="nav"><span class="slide-num">70 / 100</span><button onclick="prev()">Previous</button><button onclick="next()">Next</button></div>
+    </section>
+    <!-- 71-80 -->
+    <section class="slide" data-slide="71">
+      <h1>Department and Team (Optional)</h1>
+      <p>Tenant can have Departments and Teams. Department: tenant, name, slug, department_head. Team: tenant, department (optional), name, team_lead. UserTenantMembership plus Department/Team membership support org structure. Used for scoping and reporting.</p>
+      <div class="nav"><span class="slide-num">71 / 100</span><button onclick="prev()">Previous</button><button onclick="next()">Next</button></div>
+    </section>
+    <section class="slide" data-slide="72">
+      <h1>Saved Views</h1>
+      <p>SavedView: tenant, name, filter rules (e.g. tag=X, correspondent=Y). Users can save current filter as a view and load it later. Filter rules map to Django Q objects. List API supports filter by saved view.</p>
+      <div class="nav"><span class="slide-num">72 / 100</span><button onclick="prev()">Previous</button><button onclick="next()">Next</button></div>
+    </section>
+    <section class="slide" data-slide="73">
+      <h1>Notes</h1>
+      <p>Document can have notes (e.g. user comments). Stored as related model; included in full-text index so notes are searchable. Shown in document detail and editor.</p>
+      <div class="nav"><span class="slide-num">73 / 100</span><button onclick="prev()">Previous</button><button onclick="next()">Next</button></div>
+    </section>
+    <section class="slide" data-slide="74">
+      <h1>Export</h1>
+      <p>Document export: original or archive file, optionally zipped. Export can be filtered by tag, correspondent, date. Management command and API. Files are read from tenant storage and streamed or zipped.</p>
+      <div class="nav"><span class="slide-num">74 / 100</span><button onclick="prev()">Previous</button><button onclick="next()">Next</button></div>
+    </section>
+    <section class="slide" data-slide="75">
+      <h1>Audit Log (Optional)</h1>
+      <p>If AUDIT_LOG_ENABLED, document and entity changes can be logged (e.g. auditlog app). Useful for compliance and debugging. Log entries reference tenant and user.</p>
+      <div class="nav"><span class="slide-num">75 / 100</span><button onclick="prev()">Previous</button><button onclick="next()">Next</button></div>
+    </section>
+    <section class="slide" data-slide="76">
+      <h1>Management Commands (Tenant-Aware)</h1>
+      <p>document_consumer, document_importer, document_exporter, create_tenant_mail_rules, etc. Use TenantCommandMixin for tenant argument and context. For cross-tenant operations (e.g. reindex all), use all_tenants() or loop tenants with tenant_context.</p>
+      <div class="nav"><span class="slide-num">76 / 100</span><button onclick="prev()">Previous</button><button onclick="next()">Next</button></div>
+    </section>
+    <section class="slide" data-slide="77">
+      <h1>Testing: Tenant Fixtures</h1>
+      <p>Tests create tenant and set tenant_context (or use API with tenant in session) so that Document.objects.all() is non-empty. Use factory_boy or fixtures; multi-tenant tests in tests/python/test_multi_tenant.py and elsewhere.</p>
+      <div class="nav"><span class="slide-num">77 / 100</span><button onclick="prev()">Previous</button><button onclick="next()">Next</button></div>
+    </section>
+    <section class="slide" data-slide="78">
+      <h1>Logging</h1>
+      <p>Structured logging: brightarchive.consumer, brightarchive.tasks, brightarchive.mail, etc. Log to log/paperless.log (or configured path). Use logger.info/error; avoid print (T20 rule). Smart-log and dev-dashboard scripts help inspect logs.</p>
+      <div class="nav"><span class="slide-num">78 / 100</span><button onclick="prev()">Previous</button><button onclick="next()">Next</button></div>
+    </section>
+    <section class="slide" data-slide="79">
+      <h1>Health and Monitoring</h1>
+      <p>After code changes: check docker compose ps, logs (smart-log.sh --level error), browser console. Verify no 500s, no stale frontend cache (rebuild, hard refresh). Scripts: after-change.sh, whatchanged.sh.</p>
+      <div class="nav"><span class="slide-num">79 / 100</span><button onclick="prev()">Previous</button><button onclick="next()">Next</button></div>
+    </section>
+    <section class="slide" data-slide="80">
+      <h1>Key Files: Core</h1>
+      <p>brightarchive/tenant_models.py, tenant_context.py, tenant_middleware.py, tenant_manager.py, tenant_storage.py. documents/models.py (Document, Tag, etc.), documents/consumer.py, documents/tasks.py (consume_file, index_reindex, train_classifier).</p>
+      <div class="nav"><span class="slide-num">80 / 100</span><button onclick="prev()">Previous</button><button onclick="next()">Next</button></div>
+    </section>
+    <!-- 81-90 -->
+    <section class="slide" data-slide="81">
+      <h1>Key Files: Parsers and Index</h1>
+      <p>documents/parsers.py, brightarchive_tika/, brightarchive_tesseract/, document_chunker.py. documents/index.py (Whoosh), documents/hybrid_search.py (pgvector/FAISS).</p>
+      <div class="nav"><span class="slide-num">81 / 100</span><button onclick="prev()">Previous</button><button onclick="next()">Next</button></div>
+    </section>
+    <section class="slide" data-slide="82">
+      <h1>Key Files: RAG</h1>
+      <p>documents/rag/service.py, answer_generation.py, document_retrieval.py, retrieval_strategies.py, rag_cache.py, rag_query_analyzer.py, hybrid_search.py. documents/views/document_ai.py (rag_query action).</p>
+      <div class="nav"><span class="slide-num">82 / 100</span><button onclick="prev()">Previous</button><button onclick="next()">Next</button></div>
+    </section>
+    <section class="slide" data-slide="83">
+      <h1>Key Files: Mail and Views</h1>
+      <p>brightarchive_mail/models.py (MailAccount, MailRule, AllowedSender), metadata_extractor.py. documents/views/*.py (ViewSets), documents/filters.py, documents/serialisers.py.</p>
+      <div class="nav"><span class="slide-num">83 / 100</span><button onclick="prev()">Previous</button><button onclick="next()">Next</button></div>
+    </section>
+    <section class="slide" data-slide="84">
+      <h1>Document Flow: Upload to Index (Recap)</h1>
+      <p>1) User or mail drops file. 2) ConsumableDocument + overrides (tenant, etc.) → consume_file.delay(). 3) Tenant context set; plugins run (preflight → collate → barcode → workflow → consumer). 4) Parser extracts text; classifier suggests metadata; Document saved; thumbnail generated. 5) Signals → index update, workflows. 6) Document searchable and available for RAG.</p>
+      <div class="nav"><span class="slide-num">84 / 100</span><button onclick="prev()">Previous</button><button onclick="next()">Next</button></div>
+    </section>
+    <section class="slide" data-slide="85">
+      <h1>Search Flow (Recap)</h1>
+      <p>List API: filter params → Document.objects.filter(...) (TenantManager already scoped). Full-text: open Whoosh index, MultifieldParser, search, map back to document IDs, load from DB. Hybrid: keyword + vector, RRF merge. All respect tenant and permissions.</p>
+      <div class="nav"><span class="slide-num">85 / 100</span><button onclick="prev()">Previous</button><button onclick="next()">Next</button></div>
+    </section>
+    <section class="slide" data-slide="86">
+      <h1>RAG Flow (Recap)</h1>
+      <p>POST rag/query → validate → cache? → analyze query → retrieve (hybrid) → build context from chunks → prompt + LLM → validate answer → sources + confidence → cache → return. See docs/RAG_QUERY_FLOW.md and slides/RAG_Query_How_It_Works.html.</p>
+      <div class="nav"><span class="slide-num">86 / 100</span><button onclick="prev()">Previous</button><button onclick="next()">Next</button></div>
+    </section>
+    <section class="slide" data-slide="87">
+      <h1>Docs to Read</h1>
+      <p>docs/MULTI_TENANT_README.md, docs/MAIL_CONFIG_SIMPLIFIED.md (if present), docs/AI_COMPLETE_GUIDE.md, docs/RAG_QUERY_FLOW.md, docs/RAG_QUERY_PERFORMANCE_GUIDE.md, docs/SCRIPTS.md, .cursorrules (project rules).</p>
+      <div class="nav"><span class="slide-num">87 / 100</span><button onclick="prev()">Previous</button><button onclick="next()">Next</button></div>
+    </section>
+    <section class="slide" data-slide="88">
+      <h1>Conventions</h1>
+      <p>Package names: brightarchive, brightarchive_mail (not paperless). Env: BRIGHTARCHIVE_*. Selector prefix in Angular: pngx-. Pre-commit: ruff + codespell. Conventional commits. No 500 on document access; defensive filters and tenant checks.</p>
+      <div class="nav"><span class="slide-num">88 / 100</span><button onclick="prev()">Previous</button><button onclick="next()">Next</button></div>
+    </section>
+    <section class="slide" data-slide="89">
+      <h1>Upstream</h1>
+      <p>BrightArchive is rebranded and extended from Paperless-ngx. Some legacy "paperless" references may remain in comments or docs. Architecture (consumer, parsers, Whoosh, DRF) follows that lineage; multi-tenant and RAG are major additions.</p>
+      <div class="nav"><span class="slide-num">89 / 100</span><button onclick="prev()">Previous</button><button onclick="next()">Next</button></div>
+    </section>
+    <section class="slide" data-slide="90">
+      <h1>Summary: Tenancy</h1>
+      <p>Single DB, row-level tenant_id; TenantManager auto-filters; tenant context from middleware or task overrides; tenant storage paths; superusers see all tenants; strict mode requires tenant on all data.</p>
+      <div class="nav"><span class="slide-num">90 / 100</span><button onclick="prev()">Previous</button><button onclick="next()">Next</button></div>
+    </section>
+    <!-- 91-100 -->
+    <section class="slide" data-slide="91">
+      <h1>Summary: Ingestion</h1>
+      <p>Upload, watch folder, mail, importer → ConsumableDocument + overrides → consume_file task → plugin chain (preflight, collate, barcode, workflow trigger, consumer) → parse, classify, save, thumbnail, post-consume → signals → index.</p>
+      <div class="nav"><span class="slide-num">91 / 100</span><button onclick="prev()">Previous</button><button onclick="next()">Next</button></div>
+    </section>
+    <section class="slide" data-slide="92">
+      <h1>Summary: Search and RAG</h1>
+      <p>Whoosh full-text; optional hybrid (keyword + vector). List API and filters; custom fields; saved views. RAG: query analysis → retrieval (with cache) → context from chunks → LLM → answer + sources; multi-layer cache and circuit breaker.</p>
+      <div class="nav"><span class="slide-num">92 / 100</span><button onclick="prev()">Previous</button><button onclick="next()">Next</button></div>
+    </section>
+    <section class="slide" data-slide="93">
+      <h1>Summary: Mail and Automation</h1>
+      <p>One account + one rule per tenant; AllowedSender whitelist; Fax/Signature/SMS types; correspondent = recipient. Workflows: triggers + actions. Custom fields from email metadata. Never delete mail config without consent.</p>
+      <div class="nav"><span class="slide-num">93 / 100</span><button onclick="prev()">Previous</button><button onclick="next()">Next</button></div>
+    </section>
+    <section class="slide" data-slide="94">
+      <h1>Summary: Stack</h1>
+      <p>Django + DRF, Angular, PostgreSQL, Redis, Celery, Channels, Whoosh, optional pgvector/FAISS, multiple AI providers. Docker for deployment; frontend build to static dir; nginx serves assets.</p>
+      <div class="nav"><span class="slide-num">94 / 100</span><button onclick="prev()">Previous</button><button onclick="next()">Next</button></div>
+    </section>
+    <section class="slide" data-slide="95">
+      <h1>What You Can Do Next</h1>
+      <p>Trace a document from upload (e.g. POST to upload) through consume_file and consumer.py. Trace a RAG query from POST rag/query through answer_with_rag and retrieval. Add a new plugin or workflow action. Run tests with tenant fixtures.</p>
+      <div class="nav"><span class="slide-num">95 / 100</span><button onclick="prev()">Previous</button><button onclick="next()">Next</button></div>
+    </section>
+    <section class="slide" data-slide="96">
+      <h1>Scripts</h1>
+      <p>dev-dashboard.sh, smart-log.sh, lookup.sh, after-change.sh, scaffold.sh, whatchanged.sh, dbquery.sh, diff-env.sh. See docs/SCRIPTS.md. Use after code changes to verify health and logs.</p>
+      <div class="nav"><span class="slide-num">96 / 100</span><button onclick="prev()">Previous</button><button onclick="next()">Next</button></div>
+    </section>
+    <section class="slide" data-slide="97">
+      <h1>TODO_CATALOG</h1>
+      <p>docs/TODO_CATALOG.md: canonical list of known issues and TODOs. Periodic review (e.g. March 2026). Use for status updates and prioritization.</p>
+      <div class="nav"><span class="slide-num">97 / 100</span><button onclick="prev()">Previous</button><button onclick="next()">Next</button></div>
+    </section>
+    <section class="slide" data-slide="98">
+      <h1>Flow in One Diagram (Conceptual)</h1>
+      <p>Request → Middleware (tenant) → View → Queryset (TenantManager) → Serializer → Response. Ingest: File → Consumer cmd or API → consume_file → Plugins → Document save → Signals → Index. RAG: Query → RAG view → answer_with_rag → cache? → retrieve → context → LLM → answer.</p>
+      <div class="nav"><span class="slide-num">98 / 100</span><button onclick="prev()">Previous</button><button onclick="next()">Next</button></div>
+    </section>
+    <section class="slide" data-slide="99">
+      <h1>End of Flow Walkthrough</h1>
+      <p>You have seen: system overview, multi-tenant design, document ingestion and consumer pipeline, parsers and indexing, mail and workflows, search and RAG, API and frontend, key files and docs. For implementation details, open the source files and the referenced docs.</p>
+      <div class="nav"><span class="slide-num">99 / 100</span><button onclick="prev()">Previous</button><button onclick="next()">Next</button></div>
+    </section>
+    <section class="slide" data-slide="100">
+      <h1>Thank You</h1>
+      <p><strong>BrightArchive Flow in Detail</strong> — 100 slides. Use Previous/Next or arrow keys to navigate. For RAG-only depth, see RAG_Query_How_It_Works.html. For multi-tenant details, see MULTI_TENANT_README.md.</p>
+      <div class="nav"><span class="slide-num">100 / 100</span><button onclick="prev()">Previous</button><button onclick="next()">Next</button></div>
+    </section>
+  </div>
+
+  <script>
+    const slides = document.querySelectorAll('.slide');
+    let current = 0;
+
+    function show(i) {
+      if (i < 0) i = 0;
+      if (i >= slides.length) i = slides.length - 1;
+      current = i;
+      slides.forEach((s, k) => s.classList.toggle('active', k === current));
+      const num = slides[current].querySelector('.slide-num');
+      if (num) num.textContent = (current + 1) + ' / 100';
+    }
+
+    function next() { show(current + 1); }
+    function prev() { show(current - 1); }
+
+    document.addEventListener('keydown', (e) => {
+      if (e.key === 'ArrowRight' || e.key === ' ') { e.preventDefault(); next(); }
+      else if (e.key === 'ArrowLeft') { e.preventDefault(); prev(); }
+    });
+
+    document.querySelectorAll('.nav button').forEach(btn => {
+      if (btn.textContent === 'Next') btn.onclick = next;
+      if (btn.textContent === 'Previous') btn.onclick = prev;
+    });
+  </script>
+</body>
+</html>
