@@ -44,7 +44,7 @@ langchain-community==0.3.27
 langchain-core==0.3.74
 langchain-mongodb==0.7.0
 langchain-neo4j==0.5.0
-langchain-openai==0.3.29
+langchain-openai==1.1.14
 langchain-qdrant==0.2.0
 langchain-text-splitters==0.3.9
 langgraph==0.6.6
