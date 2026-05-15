@@ -15,7 +15,7 @@ MarkupSafe==3.0.2
 matplotlib==3.10.3
 numpy==2.3.0
 packaging==25.0
-pillow==11.2.1
+pillow==12.2.0
 pycparser==2.22
 pyparsing==3.2.3
 python-dateutil==2.9.0.post0
